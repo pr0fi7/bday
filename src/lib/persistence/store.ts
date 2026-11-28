@@ -69,6 +69,7 @@ export const useGame = create<GameState>()(
           Object.keys(localStorage)
             .filter((k) => k.startsWith("wmm:mission:"))
             .forEach((k) => localStorage.removeItem(k));
+          localStorage.removeItem("wmm:placed");
         }
         set((s) => ({ completed: {}, hintsUsed: {}, decodedSolved: false, vaultOpen: false, rev: s.rev + 1 }));
       },

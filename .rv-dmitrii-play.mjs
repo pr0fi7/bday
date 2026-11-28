@@ -1,0 +1,66 @@
+import { chromium, devices } from "@playwright/test";
+const OUT = process.argv[3] || "/tmp/claude-10000/-home-odoo-Desktop-PROJECTS-bday/16ad70c6-d0a9-4c7c-8f98-60017748fec2/scratchpad/dmitrii-review/shots";
+const mode = process.argv[2] || "desk";
+const browser = await chromium.launch();
+const ctx = mode === "desk" ? await browser.newContext({ viewport: { width: 1440, height: 900 } }) : await browser.newContext({ ...devices["iPhone 13"], viewport: { width: 390, height: 844 } });
+const page = await ctx.newPage();
+let n = 0;
+const shot = async (name, full = false) => { await page.waitForTimeout(400); await page.screenshot({ path: `${OUT}/${mode}-${String(++n).padStart(2, "0")}-${name}.png`, fullPage: full }); };
+const showMap = () => page.getByTestId("dm-map").evaluate((el) => el.scrollIntoView({ block: "center" }));
+async function tapWp(id) {
+  await showMap();
+  const b = await page.getByTestId(`dm-wp-${id}`).locator("circle").last().boundingBox();
+  const x = b.x + b.width / 2, y = b.y + b.height / 2;
+  if (mode === "desk") await page.mouse.click(x, y); else await page.touchscreen.tap(x, y);
+}
+async function tapTrail(seg) {
+  await showMap();
+  const p = await page.getByTestId(`dm-trail-${seg}`).evaluate((g) => {
+    const path = g.querySelector("path"); const p = path.getPointAtLength(path.getTotalLength() * 0.5); const m = path.getScreenCTM();
+    return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+  });
+  if (mode === "desk") await page.mouse.click(p.x, p.y); else await page.touchscreen.tap(p.x, p.y);
+}
+await page.goto("http://localhost:3128/mission/dmitrii");
+await page.evaluate(() => localStorage.clear());
+await page.goto("http://localhost:3128/mission/dmitrii");
+await page.getByTestId("mission-start").click();
+await shot("start");
+await page.getByTestId("dm-briefing").scrollIntoViewIfNeeded();
+await shot("brief", true);
+await page.getByTestId("dm-briefing-accept").click();
+await shot("plan");
+for (const id of ["A", "B", "H", "F"]) await tapWp(id);
+await shot("route");
+await page.getByTestId("dm-tool-measure").click();
+for (const s of ["A-B", "B-H", "H-F"]) await tapTrail(s);
+await shot("measured");
+for (const [i, m] of ["48", "20", "52"].entries()) await page.getByTestId(`dm-leg-${i}-minutes`).fill(m);
+await page.getByTestId("dm-pause-H-20").click();
+await page.getByTestId("dm-card").scrollIntoViewIfNeeded();
+await shot("card", true);
+await page.getByTestId("dm-plan-submit").click();
+await shot("approved", true);
+await page.getByTestId("dm-depart").click();
+await page.waitForTimeout(2500);
+await shot("walking");
+await page.getByTestId("dm-weather-alert").waitFor({ timeout: 15000 });
+await shot("radio");
+await page.getByTestId("dm-weather-ack").click();
+await shot("decide");
+await shot("decide-full", true);
+await page.getByTestId("dm-next-D").click();
+await page.getByTestId("dm-turnaround").fill("15:15");
+await page.getByTestId("dm-go").click();
+await page.waitForTimeout(6000);
+await shot("fail");
+await page.getByTestId("dm-retry").click();
+await page.getByTestId("dm-turnaround").fill("14:45");
+await page.getByTestId("dm-next-H").click();
+await page.getByTestId("dm-go").click();
+await page.waitForTimeout(9000);
+await shot("ok", true);
+await page.getByTestId("dm-sign").click();
+await page.waitForTimeout(1500);
+await shot("reward");
+await browser.close();

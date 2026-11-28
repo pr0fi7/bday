@@ -24,7 +24,7 @@ export function MissionShell({ id }: { id: FriendId }) {
   const completion = useGame((s) => s.completed[id]);
   const completeMission = useGame((s) => s.completeMission);
   const hintsUsed = useGame((s) => s.hintsUsed[id] ?? 0);
-  const useHint = useGame((s) => s.useHint);
+  const revealHint = useGame((s) => s.useHint);
   const organizer = useGame((s) => s.organizer);
   const [phase, setPhase] = useState<Phase>("intro");
   const [runKey, setRunKey] = useState(0);
@@ -225,7 +225,7 @@ export function MissionShell({ id }: { id: FriendId }) {
               </ol>
               <div className="mt-4 flex gap-2">
                 {hintsUsed < 3 && (
-                  <button className="px-4 py-2 rounded bg-amber-400 text-black font-bold" onClick={() => useHint(id)} data-testid="reveal-hint">
+                  <button className="px-4 py-2 rounded bg-amber-400 text-black font-bold" onClick={() => revealHint(id)} data-testid="reveal-hint">
                     Reveal hint {hintsUsed + 1}
                   </button>
                 )}

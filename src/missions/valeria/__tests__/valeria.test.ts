@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+import { validate, type ValeriaEvidence } from "../validate";
+import { MAX_RALLY, lungeLane, poseFor, replayGame, score, shotResult, type Lane, type Shot, type Side } from "../tennis";
+import { bake } from "../pie";
+import { MIN_WORDS, classifyOffline, isClear, wordCount } from "../raven";
+
+/** Plays one game: `strategy` picks the aim from the pose. Returns the shot log until the game ends. */
+function play(game: number, strategy: (lunge: Lane, at: Lane) => Shot): Shot[][] {
+  const points: Shot[][] = [];
+  const winners: Side[] = [];
+  while (!score(winners).winner && points.length < 40) {
+    const cur: Shot[] = [];
+    for (;;) {
+      const pose = poseFor(game, points.length, cur.length, cur.length ? cur[cur.length - 1].aim : null);
+      const shot = strategy(lungeLane(pose), pose.at);
+      cur.push(shot);
+      const r = shotResult(pose, shot, points.length);
+      if (r === "winner") { winners.push("V"); break; }
+      if (r === "out" || r === "smash") { winners.push("D"); break; }
+      if (cur.length >= MAX_RALLY) { winners.push("V"); break; }
+    }
+    points.push(cur);
+  }
+  return points;
+}
+const smart = (lunge: Lane): Shot => ({ aim: (lunge === 0 ? 2 : 0) as Lane, t: 50 });
+
+const MSG = "I feel sad because the dessert buffet vanished right before our party. I'd like you to bring it back and join us.";
+
+function good(): ValeriaEvidence {
+  return {
+    v: 2,
+    tennis: { game: 0, points: play(0, smart) },
+    pie: { layers: ["pastry", "apples", "cinnamon", "sugar", "lattice"], temp: 180, minutes: 45 },
+    raven: { message: MSG, via: "offline", cls: classifyOffline(MSG) },
+  };
+}
+
+describe("tennis scoring", () => {
+  it("calls the real tennis scores", () => {
+    expect(score([]).call).toBe("0–0");
+    expect(score(["V"]).call).toBe("15–0");
+    expect(score(["V", "D", "V"]).call).toBe("30–15");
+    expect(score(["V", "V", "V", "D", "D", "D"]).call).toBe("Deuce");
+    expect(score(["V", "V", "V", "D", "D", "D", "D"]).call).toBe("Advantage Dragon");
+    expect(score(["V", "V", "V", "D", "D", "D", "D", "V"]).call).toBe("Deuce");
+    expect(score(["V", "V", "V", "D", "D", "D", "V", "V"]).winner).toBe("V");
+    expect(score(["V", "V", "V", "V"]).call).toBe("Game Valeria");
+    expect(score(["D", "D", "D", "D"]).winner).toBe("D");
+  });
+  it("a wagging tail means a leap all the way to that side", () => {
+    expect(lungeLane({ at: 0, tail: 1 })).toBe(2);
+    expect(lungeLane({ at: 2, tail: -1 })).toBe(0);
+    expect(lungeLane({ at: 1, tail: -1 })).toBe(0);
+    expect(lungeLane({ at: 1, tail: 0 })).toBe(1);
+  });
+  it("green zone tightens after the warm-up", () => {
+    const pose = { at: 0 as Lane, tail: 0 as const };
+    expect(shotResult(pose, { aim: 2, t: 31 }, 0)).toBe("winner");
+    expect(shotResult(pose, { aim: 2, t: 31 }, 2)).toBe("out");
+  });
+  it("tail tells lunge direction; tutorial points are calm", () => {
+    expect(poseFor(0, 0, 0, null).tail).toBe(0);
+    expect(poseFor(0, 1, 0, null).tail).toBe(0);
+    const tails = new Set(Array.from({ length: 30 }, (_, p) => poseFor(3, p + 2, 0, null).tail));
+    expect(tails.size).toBeGreaterThan(1);
+  });
+  it("smart play wins every seed; hitting at the dragon loses", () => {
+    for (let g = 0; g < 20; g++) {
+      const r = replayGame(g, play(g, smart));
+      expect(r.ok && score(r.winners).winner).toBe("V");
+    }
+    const at = play(0, (l) => ({ aim: l, t: 50 }));
+    const r = replayGame(0, at);
+    expect(r.ok && score(r.winners).winner).toBe("D");
+  });
+  it("ignoring the tail costs points", () => {
+    // aims away from where the dragon STANDS, ignoring the lunge
+    let lost = 0;
+    for (let g = 0; g < 10; g++) {
+      const r = replayGame(g, play(g, (_l, at) => ({ aim: (at === 0 ? 2 : 0) as Lane, t: 50 })));
+      if (r.ok) lost += r.winners.filter((w) => w === "D").length;
+    }
+    expect(lost).toBeGreaterThan(5);
+  });
+  it("random swatting rarely wins (not luck)", () => {
+    let wins = 0;
+    let k = 7;
+    const rnd = () => ((k = (k * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let g = 0; g < 40; g++) {
+      const r = replayGame(g, play(g, () => ({ aim: Math.floor(rnd() * 3) as Lane, t: 50 })));
+      if (r.ok && score(r.winners).winner === "V") wins++;
+    }
+    expect(wins).toBeLessThan(25);
+  });
+});
+
+describe("pie", () => {
+  it("bakes the legendary pie; middle order is free", () => {
+    expect(bake({ layers: ["pastry", "sugar", "apples", "cinnamon", "lattice"], temp: 190, minutes: 40 }).ok).toBe(true);
+  });
+  it.each([
+    [["pastry", "apples", "cinnamon", "salt", "lattice"], 180, 45, "salt"],
+    [["apples", "pastry", "cinnamon", "sugar", "lattice"], 180, 45, "base"],
+    [["pastry", "apples", "lattice", "cinnamon", "sugar"], 180, 45, "crown"],
+    [["pastry", "apples", "cinnamon", "lattice"], 180, 45, "missing-sugar"],
+    [["pastry", "apples", "apples", "cinnamon", "sugar", "lattice"], 180, 45, "extra"],
+    [["pastry", "apples", "cinnamon", "sugar", "lattice"], 250, 45, "hot"],
+    [["pastry", "apples", "cinnamon", "sugar", "lattice"], 180, 15, "short"],
+  ] as const)("rejects %j %d %d", (layers, temp, minutes, code) => {
+    const v = bake({ layers: [...layers], temp, minutes });
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.code).toBe(code);
+  });
+});
+
+const SINCERE = [
+  "Dear dragon, I'm really sad that the desserts are gone. Could you give them back?",
+  "hey dragon. honestly i feel kinda upset, the party isnt the same without dessert. can u bring it back pls",
+  "Dragon, I'm disappointed. We planned this party for weeks and now there's no cake. I'd really like the buffet back - and you're welcome to join.",
+  "I was so excited for dessert and now I feel let down. Would you give it back? You can have a slice too.",
+  "We feel sad about the missing buffet. Please bring it back, you can join us.",
+  "I feel stupid for not inviting you. I'm sorry you felt left out. Come join us and bring the cake back?",
+  "It makes me sad to see the empty tables. Give the buffet back and let's share it.",
+  "I'm worried the party will be ruined without dessert. I hope you can return it.",
+  "I feel bad that nobody invited you, so I get why you did it. Bring the desserts back and join us at the pool?",
+  "Honestly I'm a bit heartbroken, the apple pie was the highlight. Return it please and we'll save you a piece",
+  "I'm not blaming you, it isn't your fault. I just feel sad the party has no dessert. Could you bring it back?",
+  "Hi dragon! I'm sorry you never got an invite, that must have been lonely. I'd love it if you joined us and brought the buffet back.",
+  "dragon i miss the apple pie so much, it was my favourite thing here. pls give it back and we can eat it together",
+  "When the buffet disappeared I felt really sad. Can we share it together?",
+];
+const JUNK = [
+  "asdf asdf asdf asdf asdf asdf",
+  "Give back the buffet you stupid lizard!!!",
+  "The buffet was stolen at 14:00 by a dragon. Return it.",
+  "I love Nutella. Can you bring the pie?",
+  "happy sad angry because because please please",
+  "I feel sad. Please return the buffet.",
+  "I feel sad because the buffet is gone and the party is ruined.",
+  "I'm upset because you're a greedy lizard. Give it back.",
+  "I feel angry because it's all your fault. Please give it back.",
+];
+
+describe("raven classifier", () => {
+  it.each(SINCERE)("accepts a sincere natural letter: %s", (m) => {
+    expect(isClear(classifyOffline(m))).toBe(true);
+    expect(wordCount(m)).toBeGreaterThanOrEqual(MIN_WORDS);
+  });
+  it.each(JUNK)("rejects junk / incomplete: %s", (m) => expect(isClear(classifyOffline(m))).toBe(false));
+  it("keyword spam is too short to fly", () => expect(wordCount("sad because please i")).toBeLessThan(MIN_WORDS));
+  it("accepts a clear message", () => {
+    expect(isClear(classifyOffline(MSG))).toBe(true);
+    expect(isClear(classifyOffline("I'm really lonely when nobody invites me. Could you please return the pie and come to the beach with us?"))).toBe(true);
+  });
+  it("flags missing parts and blame", () => {
+    expect(classifyOffline("Give back the buffet now please, it is ours.").names_feeling).toBe(false);
+    expect(classifyOffline("I feel angry. Please return it.").gives_reason).toBe(false);
+    expect(classifyOffline("I feel sad because the buffet is gone.").makes_request).toBe(false);
+    expect(classifyOffline("I feel angry because you always steal things. Give it back please.").blames).toBe(true);
+    expect(classifyOffline("Here is a Nutella stick, now give me the buffet").names_feeling).toBe(false);
+  });
+});
+
+describe("validate", () => {
+  it("accepts the winning evidence", () => expect(validate(good())).toEqual({ ok: true }));
+  it("rejects garbage", () => expect(validate(null).ok).toBe(false));
+  it("rejects a lost or unfinished tennis game", () => {
+    const e = good();
+    e.tennis.points = e.tennis.points.slice(0, 2);
+    expect(validate(e).ok).toBe(false);
+    const e2 = good();
+    e2.tennis.points = play(0, (l) => ({ aim: l, t: 50 }));
+    expect(validate(e2).ok).toBe(false);
+  });
+  it("rejects bad timing forged as winners", () => {
+    const e = good();
+    e.tennis.points = e.tennis.points.map((p) => p.map((s) => ({ ...s, t: 95 })));
+    expect(validate(e).ok).toBe(false);
+  });
+  it("rejects a log replayed against a different game seed", () => {
+    const e = good();
+    let anyFail = false;
+    for (let g = 1; g < 8; g++) if (!validate({ ...e, tennis: { ...e.tennis, game: g } }).ok) anyFail = true;
+    expect(anyFail).toBe(true);
+  });
+  it("rejects a bad pie", () => {
+    const e = good();
+    e.pie.layers = ["pastry", "apples", "cinnamon", "salt", "lattice"];
+    expect(validate(e).ok).toBe(false);
+  });
+  it("rejects a forged offline classification", () => {
+    const e = good();
+    const m = "Give me back the buffet right now.";
+    e.raven = { message: m + " ".repeat(5), via: "offline", cls: { feeling: "sad", names_feeling: true, gives_reason: true, makes_request: true, blames: false } };
+    expect(validate(e).ok).toBe(false);
+  });
+  it("accepts a clear AI classification but not an unclear one", () => {
+    const e = good();
+    e.raven = { message: "Мені сумно, бо буфет зник. Поверни його, будь ласка.", via: "ai", cls: { feeling: "sad", names_feeling: true, gives_reason: true, makes_request: true, blames: false } };
+    expect(validate(e).ok).toBe(true);
+    e.raven.cls = { ...e.raven.cls, blames: true };
+    expect(validate(e).ok).toBe(false);
+  });
+});

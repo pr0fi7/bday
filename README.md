@@ -1,36 +1,125 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# WHO MADE ME WHO I AM? — The Identity Reconstruction Protocol
 
-## Getting Started
+An interactive birthday mystery (29 Nov 2026): nine friends, nine mini-games, nine encrypted
+memory fragments, one 3×3 cipher, one vault, one finale.
 
-First, run the development server:
+Next.js 15 · React 19 · TypeScript · Tailwind v4 · framer-motion · zustand · lightweight-charts ·
+Vitest · Playwright. No paid service is required. No external AI API is required.
+
+---
+
+## 1. Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev            # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Party mode on one laptop (recommended — faster and more robust than dev mode):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run build
+npm run start -- -H 0.0.0.0 -p 3000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Phones on the same Wi-Fi then open `http://<laptop-ip>:3000/join` — the host screen shows the
+exact URL and a QR code.
 
-## Learn More
+## 2. Routes
 
-To learn more about Next.js, take a look at the following resources:
+| Route | Who | What |
+|---|---|---|
+| `/` | everyone | Landing: choose host / join / organizer |
+| `/host` | laptop on the TV | Cinematic intro, 9 portraits & statuses, fragment grid, decryption, vault, organizer controls |
+| `/join` | each friend | Enter the 4-letter party code |
+| `/play` | each friend | Mission picker + own progress + manual completion codes |
+| `/mission/<id>` | each friend | The mini-game (ids: `olya dmitrii yaroslav_trader borys yaroslav_taiwan liya valeria myroslav maxim`) |
+| `/finale` | host | Vault (code entry), reveal, group message, song with timed lyrics, appreciation cards |
+| `/admin` | organizer (PIN `2911`, edit in `src/content/story.ts`) | Open any mission, force-complete, un-complete, reset, test finale, preview media, all hints |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Once organizer mode is unlocked in `/admin` (stored on that device), every mission header shows a red **GM SKIP** button.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 3. Shared session — three levels of fallback
 
-## Deploy on Vercel
+1. **Same server (default, no setup).** The host laptop runs `npm run start`; sessions live in the
+   Node process memory. Everyone joins via the LAN URL.
+2. **Supabase (optional, for Vercel / phones on mobile data).** Create a free project and run:
+   ```sql
+   create table wmm_sessions (
+     code text primary key,
+     state jsonb not null,
+     updated_at timestamptz default now()
+   );
+   alter table wmm_sessions disable row level security;
+   ```
+   Then set env vars `SUPABASE_URL` and `SUPABASE_KEY` (service-role key — server side only, never
+   `NEXT_PUBLIC_`). The badge on host/player screens shows `supabase` when active.
+3. **No network at all.** Every finished mission shows a completion code such as `OLYA-7Q2K9C`.
+   Read it out / type it into the host's "Manual code entry". Codes are verified, not trusted.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Single-device mode also works: play every mission on the host laptop itself.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 4. Deploy to Vercel
+
+1. Push the repo to GitHub, "Import project" on vercel.com (framework auto-detected, no build settings).
+2. **Set `SUPABASE_URL` + `SUPABASE_KEY`** (see §3). Without them, Vercel's serverless instances do
+   not share memory, so cross-device sync is unreliable — the manual codes still work.
+3. Optional AI: set `ANTHROPIC_API_KEY` (see §4a).
+
+## 4a. Optional AI (Claude)
+
+Create `.env.local` in the project root (git-ignored):
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+# optional: LLM_MODEL=claude-opus-5-5   LLM_TIMEOUT_MS=12000   LLM_DISABLED=1
+```
+
+Restart the server afterwards. When set, free-text conversations get natural, in-character replies and
+understand naturally phrased messages (Valeria's guest, Maxim's stakeholders, NORA's small talk).
+All calls are server-side (`src/lib/llm/server.ts`); the key never reaches the browser. Without a key,
+on timeout or on any error, every mission silently uses its deterministic offline logic. The model never
+decides success; each mission's `validate.ts` checks the structured result against the game rules.
+`/api/info` reports `"llm": true` when the key is active.
+
+## 5. Media import
+
+All media is optional; every slot has a designed fallback. Drop files at:
+
+```
+public/media/avatars/{friendId}.png          portrait on hub & finale
+public/media/memes/{friendId}.mp4            meme interruption / reward
+public/media/memes/{friendId}-poster.png     poster frame
+public/media/memes/{friendId}-opening.mp4    optional mission opening hook
+public/media/memes/{friendId}-victory.mp4    optional victory clip
+public/media/song/finale.mp3                 finale song
+public/media/song/finale.lrc                 timed lyrics ([mm:ss.xx] line)
+public/media/finale/group.mp4                group appreciation video
+public/media/finale/intro.mp4                optional host narrator intro
+```
+
+Manifest: `src/content/media.ts`. Preview everything in `/admin` → Media.
+
+## 6. Editing texts
+
+- `src/content/friends.ts` — names, dossiers, appreciation messages (Myroslav's is an explicit placeholder), interruptions, reward clues.
+- `src/content/story.ts` — narrator lines, organizer PIN.
+- `src/content/finale.ts` — reveal lines, group message, fallback lyrics.
+- `src/missions/liya/content.ts` — Liya's memories/postcards/letter (placeholders; replace with real photos & captions).
+
+## 7. Tests
+
+```bash
+npm run typecheck
+npm test                                   # vitest: engine, cipher, all 9 validators
+npx playwright install chromium            # once
+npx playwright test                        # starts its own dev server on :3999
+npx playwright test tests/e2e/full-run.spec.ts   # host + player, all 9 missions -> vault 5108 -> finale
+```
+
+## 8. Organizer material
+
+- `docs/ORGANIZER_GUIDE.md` — the full walkthrough, cipher, vault, and links to each mission's solution.
+- `src/missions/<id>/SOLUTION.md` — exact winning actions per mission. **Do not show players.**
+- `docs/PARTY_CHECKLIST.md` — what to check the day before and one hour before.
+- `GAME_CONTRACT.md` / `AGENTS.md` — architecture contract for developers.

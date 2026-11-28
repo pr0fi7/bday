@@ -1,4 +1,13 @@
 import type { MissionValidator } from "@/lib/game-engine/types";
+import { checkAll } from "./logic";
+import { DICTS, problemText } from "./i18n";
 
-// STUB — replaced by the mission implementation.
-export const validate: MissionValidator = () => ({ ok: false, reason: "Mission not implemented yet" });
+/**
+ * Evidence: { route, legs: [{km, minutes}], pauses: {B?: 10, …}, decision: { turnaround, next, pauses } }
+ * Everything is recomputed from the map data, the Prüfungsformel and the storm rules.
+ * Reasons are reported in German (official exam language).
+ */
+export const validate: MissionValidator = (evidence) => {
+  const r = checkAll(evidence);
+  return r.ok ? { ok: true } : { ok: false, reason: problemText(DICTS.de, r.problem) };
+};

@@ -1,0 +1,32 @@
+# Valeria — "The Witcheress of the Nile" (ORGANIZER ONLY)
+
+Goal on screen: **Win back the dessert buffet from the sulky sand-dragon** (Grand Rotana, Sharm el-Sheikh).
+Three short contracts, ~6–8 min total.
+
+## I. Duel on the court (tennis, ~2–3 min)
+- Tap one of three lanes on the dragon's side **while the swing needle is in the green zone** (32–68).
+  Needle outside green → ball OUT (dragon's point).
+- The dragon stands in a lane; its **tail arrow** shows where it LUNGES when you swing (one lane that way).
+  - Hit the lane it lunges to → SMASH (dragon's point).
+  - Hit one lane away → it returns a lob and is stranded in the lane you hit → shoot again.
+  - Hit two lanes away → WINNER (your point).
+- Rule of thumb: work out the lunge lane (stand lane + tail); if that is left → hit right, if right → hit left,
+  if centre → hit a side (lob), then finish on the opposite side.
+- First two points of each game the tail is calm (tutorial). Real scoring 15–30–40, deuce, advantage.
+  Lose the game → "Rematch" (new dragon pattern). Hint 3 also shows a ghost dragon where it will lunge.
+
+## II. Kitchen alchemy (~1–2 min)
+Layer bottom → top: **Butter pastry → Apples, Cinnamon, Sugar (any order) → Pastry lattice**.
+Oven **170–200 °C** (riddle: "half-turn" = 180) and **35–55 min** (three quarters of an hour = 45).
+Decoys: salt ("white sand — never from the sea"), onion, wasabi. Every failure has a funny verdict and empties the dish.
+
+## III. Send a raven (~1–2 min)
+Write a clear message: **a named feeling + why + what you'd like, no blame**. Example:
+> I feel sad because the dessert buffet vanished right before our party. I'd like you to bring it back and join us.
+
+Offline checker: a feeling word with first person (I/me/my), a reason word (because/since/when…), a request
+(I'd like / could you / please / let's…), and no "you always / you never / insults". With ANTHROPIC_API_KEY set,
+Claude classifies the letter into the same schema (`/api/valeria/raven`) and writes the dragon's reply.
+Snack bribes (button in the header, or mentioning Nutella/Bueno) never work — comic relief only.
+
+Then press **Claim the dessert buffet**.
