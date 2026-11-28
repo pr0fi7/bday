@@ -191,6 +191,12 @@ export interface LegInput {
 }
 
 export const TOL = { km: 0.05, minutes: 2, time: 2 };
+/**
+ * Turnaround window: storm − buffer − walk B→D is the latest sound answer (±2 min rounding).
+ * Extra safety margin (slow beginners, getting fully below 1600 m on the far side) is sound
+ * reasoning too, so up to 15 min earlier is accepted.
+ */
+export const TURN_EXTRA_MARGIN = 15;
 
 export interface CardCells {
   km: boolean;
@@ -323,6 +329,19 @@ export function continuation(next: WaypointId): WaypointId[] | null {
   return null;
 }
 
+/**
+ * Classifies a turnaround answer. "ok" = within [latest − margin, latest + tolerance].
+ * Typical slips get their own feedback: forgot the walking time / forgot the buffer.
+ */
+export function judgeTurnaround(tu: number, sit: EventSituation): "ok" | "late" | "early" | "walk" | "buffer" {
+  if (tu >= sit.turnLatest - TURN_EXTRA_MARGIN && tu <= sit.turnLatest + TOL.time) return "ok";
+  if (tu < sit.turnLatest) return "early";
+  const toJoch = minutesBetween(EVENT_POINT, JOCH)!;
+  if (Math.abs(tu - exposedDeadline(sit.storm)) <= TOL.time) return "walk";
+  if (Math.abs(tu - (sit.storm - toJoch)) <= TOL.time) return "buffer";
+  return "late";
+}
+
 export function decide(route: WaypointId[], pauses: Pauses, raw: unknown): Outcome {
   const sit = situation(route, pauses);
   const bad = (kind: OutcomeKind, problem: Problem, path: WaypointId[] = [EVENT_POINT], stops: Stop[] = [], end = sit?.time ?? 0): Outcome => ({
@@ -358,8 +377,8 @@ export function decide(route: WaypointId[], pauses: Pauses, raw: unknown): Outco
     );
   const tu = parseTime(d.turnaround);
   if (tu === null) return bad("turn", { code: "turnMissing" }, path, stops, end);
-  if (Math.abs(tu - sit.turnLatest) > TOL.time)
-    return bad("turn", { code: "turnWrong", p: { dir: tu > sit.turnLatest ? "late" : "early" } }, path, stops, end);
+  const turn = judgeTurnaround(tu, sit);
+  if (turn !== "ok") return bad("turn", { code: "turnWrong", p: { dir: turn } }, path, stops, end);
   if (end > DEADLINE_MIN) return bad("late", { code: "lateEvent", p: { t: fmtTime(end) } }, path, stops, end);
   return { ok: true, kind: "ok", path, stops, end };
 }

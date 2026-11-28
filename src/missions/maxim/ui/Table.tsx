@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
   DEAL_IDS,
@@ -92,6 +93,10 @@ export function Table({
   onVote: () => void;
   onTalk: () => void;
 }) {
+  const problemsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (problems.length) problemsRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [problems]);
   const available = DEAL_IDS.filter((d) => revealed.includes(DEALS[d].owner) && !agreement.deals.includes(d));
   const hidden = DEAL_IDS.filter((d) => !revealed.includes(DEALS[d].owner));
   return (
@@ -173,7 +178,7 @@ export function Table({
       </DropZone>
 
       {problems.length > 0 && (
-        <div className="rounded-lg bg-[#e63946]/15 border border-[#e63946] text-[#ffd0d0] text-xs p-2 space-y-1" data-testid="motion-problems">
+        <div ref={problemsRef} className="rounded-lg bg-[#e63946]/15 border border-[#e63946] text-[#ffd0d0] text-xs p-2 space-y-1" data-testid="motion-problems">
           {problems.map((p, i) => (
             <div key={i}>• {p}</div>
           ))}

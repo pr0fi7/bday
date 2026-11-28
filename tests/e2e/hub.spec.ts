@@ -36,7 +36,8 @@ test("manual completion codes, wrong grid cells rejected, finale gating", async 
     await page.getByTestId("manual-code-submit").click();
     // each accepted code pops the memory reveal on the TV; dismiss it like the organizer would
     const popup = page.getByTestId("memory-popup");
-    if (await popup.isVisible().catch(() => false)) {
+    // the popup animates in shortly after registration — wait for it, then dismiss
+    if (await popup.waitFor({ state: "visible", timeout: 3000 }).then(() => true, () => false)) {
       await page.mouse.click(5, 5);
       await expect(popup).toBeHidden();
     }
@@ -114,4 +115,15 @@ test("hints are progressive and restart clears mission state", async ({ page }) 
   page.once("dialog", (d) => d.accept());
   await page.getByTestId("restart-button").click();
   expect(await page.evaluate(() => localStorage.getItem("wmm:mission:olya:probe"))).toBeNull();
+});
+
+test("reload mid-mission resumes play instead of showing the intro again", async ({ page }) => {
+  await page.goto("/mission/olya?e2e=1");
+  await page.evaluate(() => localStorage.clear());
+  await page.goto("/mission/olya?e2e=1");
+  await page.getByTestId("mission-start").click();
+  await expect(page.getByTestId("hint-button")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("hint-button")).toBeVisible();
+  await expect(page.getByTestId("mission-start")).toHaveCount(0);
 });

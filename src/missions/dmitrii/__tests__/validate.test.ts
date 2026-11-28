@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validate } from "../validate";
+import { explain, problemOf, validate } from "../validate";
 import { SEGMENTS, STORM, WAYPOINTS } from "../data";
 import { checkPlan, decide, dinMinutes, fmtTime, parseNum, parseTime, routeLegs, situation, type Pauses } from "../logic";
 import { DICTS, problemText } from "../i18n";
@@ -97,9 +97,14 @@ describe("dmitrii validator — live storm decision", () => {
   it("the closed trail stays closed", () => fails(north({}, { ...WIN, next: "C" }), /GESPERRT/));
   it("needs the derived turnaround time", () => {
     fails(north({}, { ...WIN, turnaround: "" }), /Umkehrzeit fehlt/);
-    fails(north({}, { ...WIN, turnaround: "15:15" }), /zu spät/); // forgot the walking time B→D
+    fails(north({}, { ...WIN, turnaround: "15:15" }), /VERLASSEN/); // forgot the walking time B→D
+    fails(north({}, { ...WIN, turnaround: "15:00" }), /Puffer/); // forgot the buffer
     fails(north({}, { ...WIN, turnaround: "14:48" }), /zu spät/);
     fails(north({}, { ...WIN, turnaround: "14:15" }), /zu früh/);
+  });
+  it("accepts sound extra safety margin (up to 15 min earlier)", () => {
+    for (const t of ["14:30", "14:38", "14:40", "14:47"]) expect(validate(north({}, { ...WIN, turnaround: t })).ok).toBe(true);
+    fails(north({}, { ...WIN, turnaround: "14:29" }), /zu früh/);
   });
   it("rejects invalid decision breaks", () => {
     fails(north({}, { ...WIN, pauses: { F: 10 } }), /Pausen/);
@@ -150,7 +155,10 @@ describe("dmitrii logic", () => {
     for (const lang of ["de", "en"] as const)
       for (const code of Object.keys(DICTS.de.problems))
         expect(problemText(DICTS[lang], { code: code as never, p: { leg: "X", t: "15:00", p: "D", storm: "15:30", n: 2, dir: "late", hut: "closed" } }).length).toBeGreaterThan(10);
+    for (const lang of ["de", "en"] as const)
+      for (const dir of ["late", "early", "walk", "buffer"]) expect(problemText(DICTS[lang], { code: "turnWrong", p: { dir } })).toMatch(/.{30}/);
     expect(Object.keys(DICTS.en.notes).sort()).toEqual(Object.keys(WAYPOINTS).sort());
+    for (const lang of ["de", "en"] as const) expect(Object.keys(DICTS[lang].names).sort()).toEqual(Object.keys(WAYPOINTS).sort());
   });
 });
 
@@ -173,5 +181,18 @@ describe("dmitrii terrain — one model for contours, spot heights and trails", 
   it("the forest trail stays below the storm line; the col trail crosses it", () => {
     for (const id of ["B-H", "H-F", "A-B"]) expect(Math.max(...TRAILS[id].map(([x, y]) => heightAt(x, y)))).toBeLessThan(STORM.altitude);
     expect(Math.max(...TRAILS["B-D"].map(([x, y]) => heightAt(x, y)))).toBeGreaterThan(STORM.altitude);
+  });
+});
+
+describe("dmitrii validator — bilingual reasons", () => {
+  it("returns a stable problem code and DE/EN texts; shell reason is German", () => {
+    const ev = north({}, { ...WIN, next: "A" });
+    expect(problemOf(ev)?.code).toBe("back");
+    expect(explain(ev, "en")).toMatch(/car park/);
+    expect(explain(ev, "de")).toMatch(/Parkplatz/);
+    const r = validate(ev);
+    expect(!r.ok && r.reason).toBe(explain(ev, "de"));
+    expect(problemOf(north())).toBeNull();
+    expect(explain(north(), "en")).toBeNull();
   });
 });

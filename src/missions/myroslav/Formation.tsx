@@ -56,7 +56,7 @@ export function FormationStage(props: {
 
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-3 p-3 lg:grid-cols-[minmax(0,460px)_1fr] lg:items-start">
-      <div className="mx-auto w-full max-w-[460px] lg:mx-0" data-testid="board-formation">
+      <div className="order-3 mx-auto w-full max-w-[460px] lg:order-none lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:mx-0" data-testid="board-formation">
         <Board pieces={pieces} interactive onDrop={drop} lines={lines} heat={heat.cells} />
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-white/60">
           <span>
@@ -65,12 +65,14 @@ export function FormationStage(props: {
           <span>dashed = overlap neighbours · ◎ = setting target</span>
         </div>
       </div>
-      <div className="space-y-3">
+      <div className="order-1 space-y-3 lg:order-none lg:col-start-2 lg:row-start-1">
         <div className="rounded-lg border border-white/10 bg-[#0b1d3a] p-3">
           <div className="text-[10px] font-black tracking-[0.3em] text-[#ffb703]">14:14 · SET 5 · WE RECEIVE · SETTER IN ZONE 1</div>
           <div className="mt-1 text-lg font-black uppercase text-white">Fix the assistant&apos;s whiteboard</div>
-          <p className="mt-1 text-sm text-white/80">Illegal and dumb. Drag players (or tap one, then tap a spot). Make it legal at the serve, and smart.</p>
+          <p className="mt-1 text-sm text-white/80">Two overlaps, and the reception is… questionable. Drag players (or tap one, then a spot) until all 3 goals are ✓.</p>
         </div>
+      </div>
+      <div className="order-2 lg:order-none lg:col-start-2 lg:row-start-2">
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" data-testid="traits">
           {ORDER.map((r) => (
             <div key={r} className="rounded-md bg-white/5 px-2 py-1.5 text-xs">
@@ -83,6 +85,8 @@ export function FormationStage(props: {
             </div>
           ))}
         </div>
+      </div>
+      <div className="order-4 lg:order-none lg:col-start-2 lg:row-start-3">
         <div className="rounded-lg border border-white/10 bg-[#0b1d3a] p-3">
           <ul className="space-y-1" data-testid="goal-list">
             {check.goals.map((g) => (

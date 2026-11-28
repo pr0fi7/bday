@@ -37,12 +37,15 @@ export async function solve(page: Page): Promise<void> {
   for (const q of QUESTIONS) await page.getByTestId(`spot-${envelopeSpot(q.id).id}`).click();
 
   // 1b. Round table: spin the top and play every sector until the game is over.
-  for (let i = 0; i < 6 && (await page.getByTestId("table-status").getAttribute("data-over")) !== "1"; i++) await playSector(page);
+  // (closing the game-over card jumps straight to the atlas)
+  for (let i = 0; i < 6 && !(await page.getByTestId("atlas-map").isVisible()); i++) await playSector(page);
+  await page.getByTestId("tab-home").click();
   await expect(page.getByTestId("table-status")).toHaveAttribute("data-over", "1");
   await expect(page.getByTestId("crystal-owl")).toBeVisible();
 
-  // 2. Atlas: pin every postcard by clicking its projected coordinates.
-  await page.getByTestId("tab-atlas").click();
+  // 2. Atlas: pin every postcard by clicking its projected coordinates (the objective bar's Go → leads there).
+  await page.getByTestId("objective-go").click();
+  await expect(page.getByTestId("atlas-map")).toBeVisible();
   const b = mapBounds(MEMORIES);
   const { w, h } = viewSize(b);
   for (const m of MEMORIES) {

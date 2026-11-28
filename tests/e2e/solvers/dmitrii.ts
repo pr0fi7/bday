@@ -70,14 +70,12 @@ export async function solve(page: Page): Promise<void> {
   for (const id of ["A", "B", "D", "F"]) await tapWp(page, id);
   await expect(page.getByTestId("dm-leg-2")).toBeVisible();
 
-  // 4. Kurvimeter: measuring a route trail drops its km into the route card.
+  // 4. The Kurvimeter fills in the km automatically; 📏 MESSEN still compares other trails.
+  await expect(page.getByTestId("dm-leg-0-km")).toHaveAttribute("data-value", "1,2");
+  await expect(page.getByTestId("dm-leg-2-km")).toHaveAttribute("data-value", "1,6");
   await page.getByTestId("dm-tool-measure").click();
-  await measure(page, "A-B", "1,20");
-  await measure(page, "B-D", "0,90");
-  await measure(page, "D-F", "1,60");
   await measure(page, "H-F", "2,60");
   await page.getByTestId("dm-tool-route").click();
-  await expect(page.getByTestId("dm-leg-0-km")).toHaveValue("1,2");
 
   // 5. Prüfungsformel times; a 20-min break at B first (too long for the col) …
   for (const [i, m] of ["48", "30", "32"].entries()) await page.getByTestId(`dm-leg-${i}-minutes`).fill(m);
@@ -107,14 +105,14 @@ export async function solve(page: Page): Promise<void> {
   await expect(page.getByTestId("dm-outcome-text")).toContainText("Joch");
   await page.getByTestId("dm-retry").click();
 
-  // 8. Forest trail via the Alm with the wrong turnaround → the board wants the reasoning.
+  // 8. Forest trail via the Alm with the wrong turnaround (15:15 = forgot the climb) → reasoning rejected.
   await tapWp(page, "H");
   await page.getByTestId("dm-go").click();
-  await expect(page.getByTestId("dm-decide-verdict")).toContainText("Umkehrzeit");
+  await expect(page.getByTestId("dm-decide-verdict")).toContainText("VERLASSEN");
 
-  // 9. Turnaround = 15:30 − 15 − 30 = 14:45; break at the Alm.
-  await page.getByTestId("dm-turnaround").fill("14:45");
-  await page.getByTestId("dm-dpause-H-10").click();
+  // 9. Turnaround = 15:30 − 15 − 30 = 14:45 (the −5 stepper walks back from 15:15).
+  for (let i = 0; i < 6; i++) await page.getByTestId("dm-turn-minus").click();
+  await expect(page.getByTestId("dm-turnaround")).toHaveValue("14:45");
   await page.getByTestId("dm-go").click();
   await expect(page.getByTestId("dm-outcome")).toHaveAttribute("data-ok", "1");
   await page.getByTestId("dm-sign").click();

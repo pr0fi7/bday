@@ -15,6 +15,11 @@ All numbers below were produced by `engine.ts` (see `__tests__/yaroslav_trader.t
   and once per run when equity closes below $8,750 (risk alert). ▶ Resume continues.
 - Whole tape = 62 sessions ≈ 75 s at 1× plus pauses → a run takes ~2–4 minutes. ↺ restarts in one tap
   (after ≥ 5 sessions it logs a failed attempt).
+- Honesty: the intraday wiggle (and the `LIVE hh:mm ET (sim)` clock, live equity/ticker values) is a labelled cosmetic
+  animation; every fill, equity mark, goal/floor check and the validator use only the real daily OHLC. The ticket's share
+  estimate uses the last real close.
+- Ticket: $1k/$2k/$4k presets, and a one-tap **Close LONG/SHORT <sym>** button whenever you hold the selected name.
+  On phones the ticket sits directly under the chart.
 - e2e (`?e2e=1`): the tape does not auto-start and runs at 40 ms/session with no animation when ▶ is pressed.
 
 ## Main solution (≈ 1–2 minutes)

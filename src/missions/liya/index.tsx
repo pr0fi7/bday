@@ -88,7 +88,7 @@ export default function Mission() {
   const curRec = current ? records[current] : undefined;
   const curDone = !!current && isAnswered(current, curRec);
   const seconds = current === BLITZ_ID ? BLITZ_SECONDS : MAIN_SECONDS;
-  const remaining = qStart !== null && current && !curDone ? Math.max(0, seconds - (now - qStart) / 1000) : null;
+  const remaining = qStart !== null && current && !curDone ? Math.min(seconds, Math.max(0, seconds - (now - qStart) / 1000)) : null;
   const question = current ? QUESTIONS.find((q) => q.id === current) ?? null : null;
   const blitzStep = Math.min(blitzDraft.length, BLITZ.length - 1);
 
@@ -141,7 +141,7 @@ export default function Mission() {
     if (!api.isTest) {
       setIntro(true);
       playGong(true);
-      setTimeout(() => setIntro(false), 1500);
+      setTimeout(() => setIntro(false), 900);
     }
   };
 
@@ -289,6 +289,30 @@ export default function Mission() {
     { id: "timeline", label: "📷 Timeline", locked: !allPinned, badge: timelineDone ? "✓" : "🔒" },
   ];
 
+  // ── stage indicator: one line that always says what to do next ─────
+  const boxHunt = sector?.kind === "box" && !curDone;
+  const stages: { icon: string; label: string; done: boolean }[] = [
+    { icon: "🐾", label: "Envelopes", done: found.length === QUESTIONS.length },
+    { icon: "🦉", label: "Round table", done: over },
+    { icon: "🗺️", label: "Postcards", done: allPinned },
+    { icon: "📷", label: "Photos", done: timelineDone },
+    { icon: "💌", label: "Letter", done: false },
+  ];
+  const stageIdx = Math.max(0, stages.findIndex((st) => !st.done));
+  const objective: { text: string; tab: Tab } = boxHunt
+    ? { text: "Чёрный ящик: tap furniture in the flat to pick up the hidden object, then “Put it in the box”.", tab: "home" }
+    : !over && found.length === 0 && answeredEnv.length === 0
+      ? { text: `Tap ${DOG_NAME} 🐕 and follow the paw prints to the envelopes — or spin the top right away.`, tab: "home" }
+      : !over
+        ? available.length > 0
+          ? { text: `Spin the top 🌀 — the arrow picks the question. ${found.length < QUESTIONS.length ? `(${QUESTIONS.length - found.length} envelope(s) still hidden in the flat.)` : ""}`, tab: "home" }
+          : { text: `Every sector on the table is played — follow ${DOG_NAME}'s paw prints to the next envelope.`, tab: "home" }
+        : !allPinned
+          ? { text: "Pin every won postcard on the map where its postmark says.", tab: "atlas" }
+          : !timelineDone
+            ? { text: "Hang the photos oldest → newest (the ticket stubs restore the smudged dates).", tab: "timeline" }
+            : { text: `${DOG_NAME} is sitting on the old suitcase in the bedroom — open it.`, tab: "home" };
+
   const resultSector = resultFor ? sectorById(resultFor) : null;
   const resultQuestion = resultFor ? QUESTIONS.find((q) => q.id === resultFor) : null;
   const modalOpen = (!!resultSector || (!!sector && !curDone && qOpen)) && !letterOpen;
@@ -321,6 +345,43 @@ export default function Mission() {
           )}
         </header>
 
+        <div className="rounded-lg px-3 py-2 flex flex-col gap-1.5 shadow" style={{ background: "#fffaf0", borderLeft: `4px solid ${TERRACOTTA}` }} data-testid="objective">
+          <ol className="flex items-center gap-1 text-[10px] sm:text-xs" style={{ fontFamily: TYPE }} aria-label="Stages">
+            {stages.map((st, i) => (
+              <li
+                key={st.label}
+                className="flex items-center gap-1 min-w-0"
+                style={{ opacity: i === stageIdx ? 1 : st.done ? 0.75 : 0.4, fontWeight: i === stageIdx ? 700 : 400 }}
+                data-testid={`stage-${i + 1}`}
+                data-state={st.done ? "done" : i === stageIdx ? "current" : "todo"}
+              >
+                {i > 0 && <span className="opacity-40">›</span>}
+                <span>{st.done ? "✓" : st.icon}</span>
+                <span className={i === stageIdx ? "" : "hidden sm:inline"}>{st.label}</span>
+              </li>
+            ))}
+            <li className="ml-auto opacity-60 shrink-0">
+              {stageIdx + 1}/{stages.length}
+            </li>
+          </ol>
+          <div className="flex items-center gap-2">
+            <p className="text-sm sm:text-base flex-1 min-w-0" style={{ fontFamily: SERIF }}>
+              {objective.text}
+            </p>
+            {objective.tab !== tab && (
+              <button
+                type="button"
+                onClick={() => setTab(objective.tab)}
+                className="shrink-0 px-3 py-2 min-h-[40px] rounded-lg font-bold text-white text-sm"
+                style={{ background: TEAL }}
+                data-testid="objective-go"
+              >
+                Go →
+              </button>
+            )}
+          </div>
+        </div>
+
         <nav className="grid grid-cols-3 gap-1.5 sm:gap-2">
           {tabs.map((t) => (
             <button
@@ -347,10 +408,6 @@ export default function Mission() {
         {tab === "home" && (
           <section className="grid gap-4 lg:grid-cols-[1fr_360px]">
             <div className="flex flex-col gap-3 min-w-0">
-              <p className="text-sm sm:text-base" style={{ fontFamily: HAND }}>
-                Four envelopes hid in Liya&apos;s flat. {DOG_NAME} knows where — follow the paw prints. Every envelope you find lands on the
-                round table: spin the top, and let the знатоки play.
-              </p>
               <div className="rounded-xl p-1.5 sm:p-2 shadow-lg" style={{ background: "#fffaf0" }}>
                 <Apartment
                   searched={searched}
@@ -421,7 +478,7 @@ export default function Mission() {
 
         {tab === "atlas" && (
           <section className="grid gap-4 lg:grid-cols-[360px_1fr]">
-            <div className="flex flex-col gap-3 min-w-0 order-2 lg:order-1">
+            <div className="flex flex-col gap-3 min-w-0">
               <div className="flex gap-2 flex-wrap">
                 {cards.map((m) => (
                   <button
@@ -473,7 +530,7 @@ export default function Mission() {
                 </button>
               )}
             </div>
-            <div className="min-w-0 order-1 lg:order-2 flex flex-col gap-2">
+            <div className="min-w-0 flex flex-col gap-2">
               <AtlasMap memories={MEMORIES} pins={pins} isCorrect={pinnedOk} activeId={active?.id ?? null} onPin={onPin} />
               <Passport memories={MEMORIES} stamped={pinnedOk} />
             </div>
@@ -482,9 +539,8 @@ export default function Mission() {
 
         {tab === "timeline" && (
           <section className="flex flex-col gap-3">
-            <p className="text-sm sm:text-base" style={{ fontFamily: HAND }}>
-              The photos fell out of the album. Each camera timestamp is water-damaged — but every photo kept its ticket stub. Restore the
-              dates and hang the memories oldest → newest.
+            <p className="text-sm" style={{ fontFamily: HAND }}>
+              The camera dates got wet — each ticket stub holds the missing part.
             </p>
             <PhotoTimeline memories={MEMORIES} order={order} solved={timelineDone} onMove={move} onCheck={checkTimeline} isTest={api.isTest} />
             {timelineDone && (
@@ -572,24 +628,30 @@ export default function Mission() {
                     comment={resultQuestion?.comment ?? (resultSector.kind === "box" ? BLACK_BOX.comment : "Three for three. The tutor approves.")}
                   />
                   {resultQuestion && MEMORIES[resultQuestion.memoryIndex] && (
-                    <>
+                    <div className="flex items-center gap-3 rounded-lg p-2" style={{ background: "rgba(255,255,255,.55)" }}>
+                      <PostStamp m={MEMORIES[resultQuestion.memoryIndex]} size={44} />
                       <p className="text-sm font-bold" style={{ fontFamily: SERIF }}>
-                        ✉️ The envelope opens — a postcard! No city, just a postmark: pin it in the atlas.
+                        ✉️ The envelope opens — a postcard with no city, only a postmark. It waits for you in the 🗺️ Atlas.
                       </p>
-                      <Postcard m={MEMORIES[resultQuestion.memoryIndex]} revealed={false} />
-                    </>
+                    </div>
+                  )}
+                  {gameOver(records) && (
+                    <div className="rounded-lg px-3 py-2 text-center text-white" style={{ background: "#1f2a44", fontFamily: SERIF }} data-testid="game-over-line">
+                      {experts >= WIN_SCORE ? "🦉✨ 6 : 0 — Хрустальная сова! The crystal owl is yours." : `Игра окончена! Знатоки ${experts} : ${viewers} Телезрители.`}
+                    </div>
                   )}
                   <button
                     type="button"
                     onClick={() => {
                       setResultFor(null);
                       setCurrent(null);
+                      if (gameOver(records) && !allPinned) setTab("atlas");
                     }}
                     className="self-end px-5 py-2 rounded-lg font-bold text-white"
                     style={{ background: TEAL }}
                     data-testid="question-done"
                   >
-                    {gameOver(records) ? "Game over → see the score" : "Back to the table →"}
+                    {gameOver(records) ? (allPinned ? "Game over → back to the flat" : "Game over → pin the postcards 🗺️") : "Back to the table →"}
                   </button>
                 </>
               ) : sector && intro ? (
@@ -747,7 +809,7 @@ export default function Mission() {
             initial={api.isTest ? false : { y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed z-50 top-14 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-md rounded-lg px-4 py-2 text-sm shadow-xl text-center"
+            className="fixed z-50 top-14 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-md rounded-lg px-4 py-2 text-sm shadow-xl text-center pointer-events-none"
             style={{ background: INK, color: PAPER, fontFamily: SERIF }}
             data-testid="toast"
           >

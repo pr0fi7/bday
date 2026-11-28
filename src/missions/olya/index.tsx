@@ -191,9 +191,15 @@ export default function Mission() {
                     </>
                   )
                 ) : (
+caught === 2 ? (
+                  <>
+                    <b className="text-emerald-300">Both lies caught.</b> Make sure the honest startup&apos;s calculator is filled, then open <b>✍ Term sheet</b>.
+                  </>
+                ) : (
                   <>
                     <b className="text-[#f3dc8a]">Step 1/2 · 2 of the 6 slide numbers are lies.</b> Catch both, then invest in the honest startup.
                   </>
+                )
                 )}
               </div>
               <div className="shrink-0 text-center font-mono leading-none" data-testid="lies-caught">

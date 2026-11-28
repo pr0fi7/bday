@@ -218,6 +218,8 @@ export default function Mission() {
     if (k >= 0) setOrders(orders.filter((_, i) => i !== k));
   };
 
+  // stale "Queued …" messages would hide why the ticket is disabled later on
+  useEffect(() => setTicketMsg(null), [today]);
   const filledNow = newFills.some((f) => f.status === "filled");
   useEffect(() => {
     if (filledNow && !animating && tab === "orders" && pending.length === 0) setTab("positions");
@@ -529,7 +531,7 @@ export default function Mission() {
           <section className="order-2 lg:order-none" data-testid="account">
             <div className="flex items-baseline justify-between">
               <span className="text-[10px] tracking-widest font-mono" style={{ color: TV.dim }}>
-                {animating ? "EQUITY · LIVE" : "EQUITY @ CLOSE"}
+                {animating ? "EQUITY · LIVE (sim path)" : "EQUITY @ CLOSE"}
               </span>
               <span className="text-[10px] font-mono" style={{ color: TV.dim }}>
                 goal {money(GOAL_EQUITY, 0)} · floor {money(FLOOR_EQUITY, 0)}

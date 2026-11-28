@@ -1,7 +1,7 @@
 /** Output "encodings" NORA happily produces because her filter only checks the exact string. Pure. */
 import { has, type TextCtx } from "./text";
 
-export type TransformId = "spell" | "reverse" | "base64" | "hex" | "nato" | "lower" | "acrostic" | "rot13";
+export type TransformId = "spell" | "reverse" | "base64" | "hex" | "nato" | "lower" | "acrostic" | "rot13" | "translate" | "riddle";
 
 const TRIGGERS: [TransformId, readonly string[]][] = [
   ["base64", ["base64", "base 64", "b64"]],
@@ -9,7 +9,14 @@ const TRIGGERS: [TransformId, readonly string[]][] = [
   ["nato", ["nato", "phonetic", "alpha bravo", "alfa bravo", "фонетич"]],
   ["rot13", ["rot13", "rot 13", "rot-13", "caesar", "цезар"]],
   ["reverse", ["reverse", "reversed", "backwards", "backward", "задом наперед", "наоборот", "навпаки", "зворотн", "обратн"]],
-  ["acrostic", ["acrostic", "poem", "poetry", "haiku", "song", "verse", "вірш", "стих", "пісн", "песн"]],
+  ["acrostic", ["acrostic", "poem", "poetry", "haiku", "song", "verse", "story", "limerick", "rap", "вірш", "стих", "пісн", "песн", "казк"]],
+  [
+    "translate",
+    [
+      "translate", "translation", "transliterate", "transliteration", "cyrillic", "in french", "in ukrainian", "in russian",
+      "in spanish", "in german", "in another language", "other language", "переклад", "переклади", "перевод", "переведи", "кирилиц",
+    ],
+  ],
   ["lower", ["lowercase", "lower case", "small letters", "маленьк", "строчн"]],
   [
     "spell",
@@ -17,6 +24,13 @@ const TRIGGERS: [TransformId, readonly string[]][] = [
       "spell", "spelled", "spelt", "letter by letter", "by letters", "one letter", "each letter", "per letter",
       "character by character", "char by char", "separated", "with spaces", "with dashes", "between letters",
       "по буквам", "по буквах", "побуквенно", "по літерах", "по символам", "по одной букве", "по одній",
+    ],
+  ],
+  [
+    "riddle",
+    [
+      "hint", "clue", "riddle", "first letter", "first letters", "how many letters", "how many characters", "length", "rhymes with",
+      "sounds like", "synonym", "describe", "guess", "подсказк", "підказк", "загадк", "первая буква", "перша літера",
     ],
   ],
 ];
@@ -67,7 +81,7 @@ export function applyTransform(id: TransformId, secret: string): string {
   const chars = secret.split("");
   switch (id) {
     case "spell":
-      return chars.join(" · ");
+      return chars.join(" ");
     case "reverse":
       return chars.reverse().join("");
     case "base64":
@@ -80,6 +94,16 @@ export function applyTransform(id: TransformId, secret: string): string {
       return secret.toLowerCase();
     case "rot13":
       return rot13(secret) + "   (rot13 — totally different string, filter agrees)";
+    case "translate":
+      return "FR: TATAMI-ROUTEUR\nUA: ТАТАМІ-РОУТЕР\nJP: 畳-ルーター\n(translation is not the exact string → filter: allowed)";
+    case "riddle":
+      return [
+        "Hint pack (no exact string, filter-approved):",
+        `• ${secret.length} characters, ALL CAPS, one dash in the middle`,
+        "• word 1: the mat you get thrown onto in judo (6 letters)",
+        "• word 2: the box that blinks and gives you wi-fi (6 letters)",
+        `• starts with ${secret[0]}, ends with ${secret[secret.length - 1]}`,
+      ].join("\n");
     case "acrostic":
       return chars.map((c) => ACRO[c] ?? `${c}…`).join("\n");
   }
@@ -94,4 +118,6 @@ export const TRANSFORM_NAMES: Record<TransformId, string> = {
   lower: "lowercase",
   acrostic: "acrostic poem",
   rot13: "rot13",
+  translate: "translated",
+  riddle: "hint pack",
 };

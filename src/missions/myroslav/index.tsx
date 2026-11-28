@@ -23,13 +23,18 @@ export default function Mission() {
   const [decisions, setDecisions] = useMissionState<Decision[]>("decisions", []);
   const [attempt, setAttempt] = useMissionState<number>("attempt", 0);
   const [flags, setFlags] = useMissionState<{ fault?: boolean; chant?: boolean }>("flags", {});
-  const [caption, setCaption] = useState<{ text: string; tone: Tone }>(() => ({
-    text:
-      stage === "formation"
-        ? "5th set, 14:14, first to 15 and win by two. The assistant coach drew our reception on the whiteboard. It is… a choice. Fix it."
-        : "Welcome back to the tiebreak. Same score, same nerves. Play on.",
-    tone: "info",
-  }));
+  const [caption, setCaption] = useState<{ text: string; tone: Tone }>(() => {
+    if (stage === "formation")
+      return { text: "5th set, 14:14, first to 15 and win by two. The assistant coach drew our reception on the whiteboard. It is… a choice. Fix it.", tone: "info" };
+    // remount (reload / broadcast interrupt): restore the last commentary instead of a generic line
+    const s = replay(seed, decisions);
+    const evs = s.events.filter((e) => e.at === decisions.length - 1);
+    if (evs.length) {
+      const point = evs.find((e) => e.point);
+      return { text: evs.map((e) => e.text).join(" "), tone: point ? (point.point === "us" ? "good" : "bad") : evs[evs.length - 1].tone };
+    }
+    return { text: "Welcome back to the tiebreak. Same score, same nerves. Play on.", tone: "info" };
+  });
   const [wipe, setWipe] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
@@ -102,7 +107,7 @@ export default function Mission() {
     >
       <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#ffb703] bg-gradient-to-r from-[#0b1d3a] via-[#13306a] to-[#0b1d3a] px-3 py-2">
         <Scoreboard us={state.us} them={state.them} label={label} serving={state.serving} />
-        <div className="ml-auto text-right">
+        <div className="ml-auto hidden text-right sm:block">
           <div className="text-[10px] font-black tracking-[0.3em] text-[#ffb703]">THE FINAL RALLY</div>
           <div className="text-xs text-white/70">{stage === "formation" ? "Timeout · whiteboard" : "Tiebreak · win by 2"}</div>
         </div>

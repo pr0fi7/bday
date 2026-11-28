@@ -12,7 +12,8 @@ briefing 3×). Same again switches back to German. Stored in `localStorage["wmm:
 "Auftrag verstanden — Karte öffnen".
 
 ## Stage 2 — Route & Marschtabelle (two valid routes)
-Tap waypoints on the map (🧭 ROUTE). With 📏 MESSEN, tapping a trail of the route drops its km into the table.
+Tap waypoints on the map (🧭 ROUTE). The km of each leg are filled in automatically (Kurvimeter);
+the player only types the walking minutes. 📏 MESSEN stays available to compare trails / use the ruler.
 
 | route | legs (km / min) | arrival (no break) |
 |---|---|---|
@@ -24,14 +25,17 @@ Breaks (0/10/20 min at B, D or H) are the leader's call:
 - Forest route: any break works (20 at H = "Käse-Euphorie").
 - No break at all → the beginners take a 10-min chocolate break at B anyway (story only).
 
-Tolerances: km ±0.05, minutes ±2. Fun extra after approval: DIN 33466 time (col route 1:29 h).
+Tolerances: minutes ±2. Fun extra after approval: DIN 33466 time (col route 1:29 h).
 
 ## Stage 3 — Tour (live)
 The group walks A → B (arrives **14:48**). Radio: storm now from **15:30**; Edelweißhütte D **closed**, Alm H **open**.
-- **Umkehrzeit** (latest departure from B towards the col) = 15:30 − 15 buffer − 30 (B→D) = **14:45** (±2 accepted).
+- **Umkehrzeit** (latest departure from B towards the col) = 15:30 − 15 buffer − 30 (B→D) = **14:45**.
+  Accepted window **14:30–14:47** (extra safety margin is sound reasoning). The decision panel shows all
+  inputs as a "LAGE" strip: now 14:48 · storm 15:30 · buffer 15 min · B→D 30 min.
+  Specific feedback: 15:15 = "forgot the climb", 15:00 = "forgot the buffer", ≥14:48 = too late, <14:30 = too early.
   They are at B at 14:48 → 3 minutes too late for the col.
-- Signpost / map: choose **Alm H** (forest trail), optional break at B/H → "Entscheidung treffen".
-- Any break combination still arrives ≤ 16:45 (e.g. 16:00–16:20). → "Prüfungsprotokoll unterschreiben".
+- Signpost / map: choose **Alm H** (forest trail) → "Entscheidung treffen". Breaks are no longer asked here:
+  planned breaks carry over, the Alm gets a cheese stop (planned H break or 10 min). Arrival 16:00–16:40. → "Prüfungsprotokoll unterschreiben".
 
 ## Wrong paths (visible consequences)
 - A–G–F (T4) → rejected, marmot complaint meme. B–C → "GESPERRT … Kühlschrank".

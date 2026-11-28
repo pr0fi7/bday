@@ -63,7 +63,7 @@ const de = {
   hzRock: "Steinschlag · GESPERRT",
   hzExposed: "ausgesetzt · T4",
   hzScree: "Geröll · Drahtseil",
-  hzJoch: "Joch · offener Grat",
+  hzJoch: "Grat · exponiert",
   stormBadge: (t: string) => `GEWITTER ab ${t}`,
   stormBadgeSub: "oberhalb 1600 m (schraffiert)",
   forecastLine: "1600 m · Gewittergrenze",
@@ -80,7 +80,7 @@ const de = {
   mapMsgNoTrail: (a: string, b: string) => `Kein Weg von ${a} nach ${b}. Querfeldein mit Anfängern? Nein.`,
   mapMsgTwice: (w: string) => `${w} ist schon in der Route.`,
   planTitle: "Route & Marschtabelle",
-  planHelp: "🧭 Punkte von A nach F antippen. 📏 Weg antippen = km landet in der Tabelle.",
+  planHelp: "🧭 Punkte von A nach F antippen. Das Kurvimeter misst die km — du rechnest die Gehzeit.",
   noPoints: "— noch keine Punkte —",
   colKm: "km",
   colMin: "Gehzeit min",
@@ -98,7 +98,7 @@ const de = {
   rejected: "Abgelehnt",
   planOk: (t: string) => `Plan genehmigt. Ankunft laut Prüfungsformel: ${t}.`,
   dinExtra: (t: string, d: number) =>
-    `Fun-Fact: Nach DIN 33466 (4 km/h, ↑300 m/h, ↓500 m/h) wärt ihr reine Gehzeit ${t} unterwegs — ${d} min schneller. Die Kommission rechnet lieber mit Anfänger-Tempo.`,
+    `Fun-Fact: Nach DIN 33466 (4 km/h, ↑300 m/h, ↓500 m/h) wärt ihr nur ${t} reine Gehzeit unterwegs — ${d} min schneller. Die Kommission rechnet lieber mit Anfänger-Tempo.`,
   depart: "Abmarsch! 🥾",
   measureLog: "KURVIMETER-PROTOKOLL",
   measureEmpty: "Noch nichts gemessen. 📏 MESSEN wählen, Weg antippen.",
@@ -111,21 +111,26 @@ const de = {
   radioKicker: "+++ FUNKSPRUCH · BERGWACHT +++",
   radioTitle: "⚡ GEWITTER KOMMT FRÜHER",
   radioText: (at: string, t: string, storm: string) =>
-    `Ihr steht um ${t} an ${at}. Neue Lage: Gewitter schon ab ${storm} oberhalb 1600 m.`,
+    `Es ist ${t}, ihr steht an Kreuzung ${at}. Neue Lage: Gewitter schon ab ${storm} oberhalb 1600 m.`,
   radioHuts: "Hüttenstatus:",
   hutD: "Edelweißhütte D (Joch): GESCHLOSSEN — Saisonende.",
   hutH: "Almhütte H (Wald): OFFEN, Stube warm, Käse da.",
   strike: "🍫 Die Anfänger setzen sich auf einen Stein: 10 min Schoko-Pause. Ungeplant, unverhandelbar.",
   radioAck: "Verstanden — Lage beurteilen",
   decideTitle: "Entscheidung an Kreuzung B",
-  turnLabel: "Umkehrzeit: Spätestens wann müsstet ihr B Richtung Joch D verlassen?",
-  turnHelp: "Gewitter − Puffer − Gehzeit B→D. Später los = Blitz-Lotto.",
+  turnLabel: "Umkehrzeit: Bis wann müsst ihr spätestens von B zum Joch D los?",
+  turnHelp: "Rückwärts rechnen: Wann müsst ihr oben am Joch wieder weg sein?",
+  lage: "LAGE",
+  factNow: "jetzt an B",
+  factStorm: "Gewitter > 1600 m",
+  factBuffer: "Puffer Bergwacht",
+  factWalk: "B → Joch D (1630 m)",
+  kmAuto: "📏 gemessen",
   signpost: "WEGWEISER",
   nextD: "Joch D",
   nextH: "Alm H",
   nextA: "Parkplatz A",
   nextC: "Hochjoch C",
-  remainPauses: "Pausen ab hier",
   go: "Entscheidung treffen ▶",
   pickNext: "Richtung wählen (Wegweiser oder Karte)",
   retry: "↺ Zurück an Kreuzung B",
@@ -138,7 +143,7 @@ const de = {
   okCheese: "Auf der Alm gab's Käse, während oben am Joch die Blitze einschlugen.",
   okStrike: "Deine Notfallschokolade ist allerdings weg.",
   okPlanHeld: "Dein Waldweg-Plan hat das Gewitter schon eingepreist. Weitsicht +1.",
-  okReplan: "Plan B (wörtlich): Um 3 Minuten verpasste Umkehrzeit — und trotzdem richtig umgeplant.",
+  okReplan: "Plan B (wörtlich): Umkehrzeit um 3 Minuten verpasst — und richtig umgeplant.",
   marmot: "Murmeltier",
   marmotOk: "Pfiff der Anerkennung. Kurz.",
   marmotBad: "Pfeift dreimal. Das heißt: „Ich hab's euch gesagt.“",
@@ -165,13 +170,30 @@ const de = {
     decision: () => "Keine gültige Entscheidung an Kreuzung B.",
     turnMissing: () => "Umkehrzeit fehlt — die Kommission will die Begründung sehen.",
     turnWrong: (p: P) =>
-      `Richtige Richtung, falsche Begründung: Deine Umkehrzeit ist zu ${p.dir === "late" ? "spät" : "früh"}. Umkehrzeit = Gewitter − 15 min Puffer − Gehzeit B→D.`,
+      `Richtige Richtung, falsche Begründung: ${
+        p.dir === "walk"
+          ? "Bis dahin müsst ihr das Joch VERLASSEN — der Aufstieg von B dauert auch noch."
+          : p.dir === "buffer"
+            ? "Fast — der 15-min-Puffer der Bergwacht fehlt."
+            : p.dir === "early"
+              ? "zu früh. So vorsichtig müsstet ihr nicht sein — rechne vom Gewitter rückwärts."
+              : "zu spät. Mit dieser Umkehrzeit steht ihr noch am Grat, wenn's kracht."
+      }`,
     lightning: (p: P) =>
       `${p.t} am Joch. Edelweißhütte: ${p.hut === "closed" ? "GESCHLOSSEN" : "offen, aber mitten am Grat"}. Um ${p.storm} kracht's — allen stehen die Haare zu Berge, die Anfänger filmen. Die Umkehrzeit war vorbei.`,
     back: () => "Sicher am Parkplatz. Trocken. Hungrig. Das Abendessen um 17:00 isst jetzt das Murmeltier.",
     lateEvent: (p: P) => `Ankunft ${p.t} — die Knödel sind kalt. Weniger Pause, mehr Gehen.`,
   },
 
+  names: {
+    A: "Parkplatz Wiesenboden",
+    B: "Wegkreuz Lärchenegg",
+    C: "Biwak Hochjoch",
+    D: "Edelweißhütte (Murmeljoch)",
+    F: "Talhütte Murmelgrund",
+    G: "Grauer Sattel",
+    H: "Almhütte Kuhglocke",
+  } as Record<WaypointId, string>,
   notes: {
     A: "Treffpunkt. Brunnen, Toiletten, ein sehr selbstbewusstes Murmeltier.",
     B: "Wegkreuz mit Wegweisern: Joch ↗ · Alm ↘ · Hochjoch ↑ (gesperrt).",
@@ -248,7 +270,7 @@ const en: Dict = {
   hzRock: "Rockfall · CLOSED",
   hzExposed: "exposed · T4",
   hzScree: "Scree · cables",
-  hzJoch: "Col · open ridge",
+  hzJoch: "Ridge · exposed",
   stormBadge: (t) => `STORM from ${t}`,
   stormBadgeSub: "above 1600 m (hatched)",
   forecastLine: "1600 m · storm line",
@@ -264,7 +286,7 @@ const en: Dict = {
   mapMsgNoTrail: (a, b) => `No trail from ${a} to ${b}. Cross-country with beginners? No.`,
   mapMsgTwice: (w) => `${w} is already on the route.`,
   planTitle: "Route & route card",
-  planHelp: "🧭 Tap points from A to F. 📏 Tap a trail = its km goes into the table.",
+  planHelp: "🧭 Tap points from A to F. The map wheel measures the km — you work out the time.",
   noPoints: "— no points yet —",
   colKm: "km",
   colMin: "time min",
@@ -293,21 +315,26 @@ const en: Dict = {
   tourWalking: "The group is on its way …",
   radioKicker: "+++ RADIO · MOUNTAIN RESCUE +++",
   radioTitle: "⚡ STORM COMING EARLY",
-  radioText: (at, t, storm) => `You are at ${at} at ${t}. Update: thunderstorms from ${storm} above 1600 m.`,
+  radioText: (at, t, storm) => `It is ${t}, you are at junction ${at}. Update: thunderstorms from ${storm} above 1600 m.`,
   radioHuts: "Hut status:",
   hutD: "Edelweiss hut D (col): CLOSED — end of season.",
   hutH: "Alm hut H (forest): OPEN, warm room, cheese available.",
   strike: "🍫 The beginners sit down on a rock: 10 min chocolate break. Unplanned, non-negotiable.",
   radioAck: "Copy — assess the situation",
   decideTitle: "Decision at junction B",
-  turnLabel: "Turnaround: latest time you could leave B towards col D?",
-  turnHelp: "Storm − buffer − walking time B→D. Leave later = lightning lottery.",
+  turnLabel: "Turnaround: latest time to leave B for col D?",
+  turnHelp: "Work backwards: when must you be off the col again?",
+  lage: "SITUATION",
+  factNow: "now at B",
+  factStorm: "storm > 1600 m",
+  factBuffer: "rescue buffer",
+  factWalk: "B → col D (1630 m)",
+  kmAuto: "📏 measured",
   signpost: "SIGNPOST",
   nextD: "Col D",
   nextH: "Alm H",
   nextA: "Car park A",
   nextC: "Hochjoch C",
-  remainPauses: "Breaks from here",
   go: "Make the call ▶",
   pickNext: "Pick a direction (signpost or map)",
   retry: "↺ Back to junction B",
@@ -346,13 +373,30 @@ const en: Dict = {
     decision: () => "No valid decision at junction B.",
     turnMissing: () => "Turnaround time missing — the board wants to see your reasoning.",
     turnWrong: (p) =>
-      `Right direction, wrong reasoning: your turnaround is too ${p.dir === "late" ? "late" : "early"}. Turnaround = storm − 15 min buffer − walking time B→D.`,
+      `Right direction, wrong reasoning: ${
+        p.dir === "walk"
+          ? "that is when you must LEAVE the col — the climb up from B takes time too."
+          : p.dir === "buffer"
+            ? "almost — the 15-min mountain-rescue buffer is missing."
+            : p.dir === "early"
+              ? "too early. No need to be that cautious — work back from the storm."
+              : "too late. With that turnaround you are still on the ridge when it cracks."
+      }`,
     lightning: (p) =>
       `${p.t} on the col. Edelweiss hut: ${p.hut === "closed" ? "CLOSED" : "open, but right on the ridge"}. At ${p.storm} it cracks — everyone's hair stands on end, the beginners are filming. The turnaround time had passed.`,
     back: () => "Safe at the car park. Dry. Hungry. The marmot is eating your 17:00 dinner now.",
     lateEvent: (p) => `Arrival ${p.t} — the dumplings are cold. Less break, more walking.`,
   },
 
+  names: {
+    A: "Wiesenboden car park",
+    B: "Lärchenegg junction",
+    C: "Hochjoch bivouac",
+    D: "Edelweiss hut (Murmel col)",
+    F: "Murmelgrund valley hut",
+    G: "Grauer Sattel (grey saddle)",
+    H: "Kuhglocke Alm hut",
+  },
   notes: {
     A: "Meeting point. Fountain, toilets, one very self-confident marmot.",
     B: "Junction with signposts: col ↗ · Alm ↘ · Hochjoch ↑ (closed).",

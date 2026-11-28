@@ -20,16 +20,19 @@ import {
   type LegInput,
   type Outcome,
   type Pauses,
+  type Problem,
   type Stop,
 } from "./logic";
 import { DICTS, fmtKm, problemText, type Dict, type Lang } from "./i18n";
 import { MapView, type MapTap } from "./MapView";
+import { problemOf } from "./validate";
 import { legPolyline, pointAlong, trailLengthM } from "./terrain";
 
 type Stage = "briefing" | "plan" | "approved" | "tour" | "decide" | "result";
 type Tab = "brief" | "plan" | "tour";
 type Tool = "route" | "measure";
-type Msg = { tone: "ok" | "bad" | "info"; text: string } | null;
+/** `problem` is re-rendered in the current language (the hidden EN toggle works on open verdicts too) */
+type Msg = { tone: "ok" | "bad" | "info"; text: string; problem?: Problem } | null;
 interface Measure {
   id: string;
   km: number;
@@ -115,7 +118,15 @@ export default function Mission() {
   const planLocked = reached("approved");
 
   /* -------------------------------------------------------------- derived */
-  const legsList = useMemo(() => route.slice(1).map((to, i) => legInputs[legKey(route[i], to)] ?? { km: "", minutes: "" }), [route, legInputs]);
+  // km come from the Kurvimeter automatically; the leader only works out the walking time
+  const legsList = useMemo(
+    () =>
+      route.slice(1).map((to, i) => {
+        const seg = segmentBetween(route[i], to);
+        return { km: seg ? fmtKm(t, seg.km, 1) : "", minutes: legInputs[legKey(route[i], to)]?.minutes ?? "" };
+      }),
+    [route, legInputs, t],
+  );
   const planPauses = useMemo(() => {
     const p: Pauses = {};
     for (const w of route.slice(1, -1)) if (pauses[w]) p[w] = pauses[w];
@@ -134,6 +145,7 @@ export default function Mission() {
   const flipLang = () => {
     const next: Lang = lang === "de" ? "en" : "de";
     setLang(next);
+    setMapMsg(null);
     setToast(DICTS[next].langToast);
     setTimeout(() => setToast(null), 2600);
   };
@@ -194,20 +206,6 @@ export default function Mission() {
         setMeasured(tp.trail);
         setMeasures([{ id: tp.trail, km }, ...measures.filter((m) => m.id !== tp.trail)].slice(0, 9));
         setMapMsg({ tone: "info", text: t.measured(tp.trail.replace("-", "–"), fmtKm(t, km)) });
-        // drop the reading into the route card if this trail is a leg
-        if (!planLocked) {
-          const upd = { ...legInputs };
-          let hit = false;
-          route.slice(1).forEach((to, i) => {
-            const s = segmentBetween(route[i], to);
-            if (s?.id === tp.trail) {
-              const k = legKey(route[i], to);
-              upd[k] = { ...(upd[k] ?? { km: "", minutes: "" }), km: fmtKm(t, km, 1) };
-              hit = true;
-            }
-          });
-          if (hit) setLegInputs(upd);
-        }
       } else {
         setRuler([...ruler, [Math.round(tp.x), Math.round(tp.y)]]);
         setMeasured(null);
@@ -242,6 +240,8 @@ export default function Mission() {
     if (!seg) return setMapMsg({ tone: "bad", text: t.mapMsgNoTrail(last, w) });
     if (route.includes(w)) return setMapMsg({ tone: "bad", text: t.mapMsgTwice(w) });
     setRoute([...route, w]);
+    if (seg.status === "open" && !measures.some((m) => m.id === seg.id))
+      setMeasures([{ id: seg.id, km: Math.round(trailLengthM(seg.id)) / 1000 }, ...measures].slice(0, 9));
     setMapMsg({ tone: seg.status === "open" ? "ok" : "bad", text: `${last} → ${w}: ${t.segs[seg.id]}` });
   };
 
@@ -249,7 +249,7 @@ export default function Mission() {
   const submitPlan = () => {
     const r = checkPlan(planEvidence);
     if (!r.ok) {
-      setPlanMsg({ tone: "bad", text: problemText(t, r.problem) });
+      setPlanMsg({ tone: "bad", text: "", problem: r.problem });
       const card = r.problem.code === "legKm" || r.problem.code === "legMin" ? (r as { cells?: CardCells[] }).cells : null;
       setCells(card ?? null);
       if (r.problem.code === "technical" || r.problem.code === "closed") api.interrupt(0);
@@ -278,8 +278,7 @@ export default function Mission() {
   const setNext = (w: WaypointId) => {
     const keep: Pauses = {};
     if (decision.pauses.B) keep.B = decision.pauses.B;
-    if (w === "H" && planPauses.H && !decision.pauses.H && decision.next !== "H") keep.H = planPauses.H;
-    else if (decision.pauses[w] && w !== "A" && w !== "C") keep[w] = decision.pauses[w];
+    if (w === "H") keep.H = planPauses.H || 10; // cheese stop at the Alm
     setDecision({ ...decision, next: w, pauses: keep });
   };
 
@@ -287,7 +286,7 @@ export default function Mission() {
     if (!plan?.ok) return;
     const out = decide(plan.route, plan.pauses, decision);
     if (out.kind === "turn" || out.kind === "invalid") {
-      setDecideMsg({ tone: "bad", text: out.problem ? problemText(t, out.problem) : "" });
+      setDecideMsg({ tone: "bad", text: "", problem: out.problem });
       return;
     }
     setDecideMsg(null);
@@ -305,8 +304,10 @@ export default function Mission() {
   };
 
   const sign = () => {
-    const res = api.submit({ ...planEvidence, decision });
-    setSubmitMsg(res.ok ? { tone: "ok", text: t.signed } : { tone: "bad", text: res.reason });
+    const ev = { ...planEvidence, decision };
+    const res = api.submit(ev);
+    // the shell's reason is German; show the same validator verdict in the current language
+    setSubmitMsg(res.ok ? { tone: "ok", text: t.signed } : { tone: "bad", text: res.reason, problem: problemOf(ev) ?? undefined });
   };
 
   const setLeg = (i: number, k: keyof LegInput, v: string) => {
@@ -410,7 +411,7 @@ export default function Mission() {
               initial={{ y: -20, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute left-1/2 -translate-x-1/2 top-14 z-20 rounded-full bg-[#1f2a24] text-[#ffd400] text-xs font-bold px-4 py-2 shadow-lg whitespace-nowrap"
+              className="absolute left-1/2 -translate-x-1/2 top-28 z-20 rounded-full bg-[#1f2a24] text-[#ffd400] text-xs font-bold px-4 py-2 shadow-lg whitespace-nowrap"
               data-testid="dm-lang-toast"
             >
               {toast}
@@ -489,7 +490,10 @@ export default function Mission() {
                           <div className="font-mono text-xs font-bold flex-1 leading-tight">
                             {from} <span className="font-normal">{WAYPOINTS[from].h}</span> → {to} <span className="font-normal">{WAYPOINTS[to].h}</span>
                           </div>
-                          <Field label={t.colKm} value={legsList[i]?.km ?? ""} onChange={(v) => setLeg(i, "km", v)} testid={`dm-leg-${i}-km`} inputMode="decimal" state={c?.km} disabled={planLocked} w="w-16" />
+                          <div className="shrink-0 w-14 font-mono" title={t.kmAuto} data-testid={`dm-leg-${i}-km`} data-value={legsList[i]?.km ?? ""}>
+                            <span className="block text-[9px] uppercase tracking-wide font-bold leading-tight mb-0.5 whitespace-nowrap">{t.colKm} 📏</span>
+                            <span className="block py-1 text-sm font-bold text-[#1565c0]">{legsList[i]?.km}</span>
+                          </div>
                           <Field label={t.colMin} value={legsList[i]?.minutes ?? ""} onChange={(v) => setLeg(i, "minutes", v)} testid={`dm-leg-${i}-minutes`} inputMode="numeric" state={c?.minutes} disabled={planLocked} w="w-20" />
                           <div className="w-12 text-right font-mono text-sm font-bold" data-testid={`dm-leg-${i}-arrival`}>
                             {preview[i] != null ? fmtTime(preview[i]!) : "—"}
@@ -501,7 +505,7 @@ export default function Mission() {
                       </div>
                     );
                   })}
-                  <div className="flex items-center justify-between rounded bg-[#2e4a3c] text-[#f1e6b8] px-3 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded bg-[#2e4a3c] text-[#f1e6b8] px-3 py-2">
                     <span className="text-xs">
                       {t.moodLabel}: <span className="text-lg">{planMood.emoji}</span> <i>{t[planMood.key]}</i>
                     </span>
@@ -643,9 +647,13 @@ function DecisionPanel({
     { id: "A", label: t.nextA, dir: "↙", min: routeLegs(["B", "A"])![0].minutes, tone: "bg-white/70" },
   ];
   const tu = parseTime(decision.turnaround);
-  const nextPauseAt: WaypointId[] = decision.next === "H" ? ["B", "H"] : decision.next === "D" ? ["B", "D"] : decision.next ? ["B"] : [];
-  const setPause = (w: WaypointId, v: number) => setDecision({ ...decision, pauses: { ...decision.pauses, [w]: v } });
-  const timeOpts = useMemo(() => Array.from({ length: 13 }, (_, i) => sit.storm - 60 + i * 5), [sit.storm]);
+  const step = (d: number) => setDecision({ ...decision, turnaround: fmtTime((tu ?? sit.storm) + d) });
+  const facts: [string, string][] = [
+    [fmtTime(sit.time), t.factNow],
+    [fmtTime(sit.storm), t.factStorm],
+    [`${STORM.buffer} min`, t.factBuffer],
+    [`${Math.round(toD)} min ↗`, t.factWalk],
+  ];
   return (
     <div className="space-y-3" data-testid="dm-decide">
       <div className="rounded-lg border-2 border-[#c81e3a] bg-[#fff4f0] p-3 text-sm">
@@ -657,10 +665,19 @@ function DecisionPanel({
       <H>{t.decideTitle}</H>
 
       <div className="rounded border-2 border-[#2e4a3c] bg-white/50 p-2 space-y-2">
+        <div className="font-mono text-[10px] tracking-widest font-black">{t.lage}</div>
+        <div className="grid grid-cols-4 gap-1 text-center" data-testid="dm-facts">
+          {facts.map(([v, l]) => (
+            <div key={l} className="rounded bg-[#2e4a3c] text-[#f1e6b8] px-1 py-1.5">
+              <div className="font-mono text-sm font-black text-[#ffd400] whitespace-nowrap">{v}</div>
+              <div className="text-[10px] leading-tight">{l}</div>
+            </div>
+          ))}
+        </div>
         <div className="text-sm font-bold">{t.turnLabel}</div>
         <div className="flex items-center gap-2">
-          <button className="w-9 h-9 rounded bg-[#2e4a3c] text-white font-black" onClick={() => setDecision({ ...decision, turnaround: fmtTime((tu ?? sit.storm - 30) - 1) })} data-testid="dm-turn-minus">
-            −
+          <button className="w-11 h-11 rounded bg-[#2e4a3c] text-white font-black text-sm" onClick={() => step(-5)} data-testid="dm-turn-minus">
+            −5
           </button>
           <input
             className="w-24 text-center rounded border-2 border-[#24261f]/40 bg-white/80 px-1.5 py-1.5 font-mono text-xl font-black outline-none focus:border-[#e8641b]"
@@ -671,17 +688,9 @@ function DecisionPanel({
             data-testid="dm-turnaround"
             autoComplete="off"
           />
-          <button className="w-9 h-9 rounded bg-[#2e4a3c] text-white font-black" onClick={() => setDecision({ ...decision, turnaround: fmtTime((tu ?? sit.storm - 30) + 1) })} data-testid="dm-turn-plus">
-            +
+          <button className="w-11 h-11 rounded bg-[#2e4a3c] text-white font-black text-sm" onClick={() => step(5)} data-testid="dm-turn-plus">
+            +5
           </button>
-          <span className="text-xs font-mono">B→D: {Math.round(toD)} min</span>
-        </div>
-        <div className="flex gap-1 overflow-x-auto pb-1">
-          {timeOpts.map((m) => (
-            <button key={m} className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-mono border ${tu === m ? "bg-[#e8641b] text-white border-[#e8641b]" : "border-[#24261f]/30 bg-white/50"}`} onClick={() => setDecision({ ...decision, turnaround: fmtTime(m) })}>
-              {fmtTime(m)}
-            </button>
-          ))}
         </div>
         <p className="text-[11px] italic">{t.turnHelp}</p>
       </div>
@@ -706,15 +715,6 @@ function DecisionPanel({
           ))}
         </div>
       </div>
-
-      {nextPauseAt.length > 0 && (
-        <div className="rounded border border-[#24261f]/30 bg-white/45 p-2 space-y-1">
-          <div className="text-[10px] uppercase tracking-wide font-bold">{t.remainPauses}</div>
-          {nextPauseAt.map((w) => (
-            <PauseChips key={w} label={t.pauseAt(w)} value={decision.pauses[w] ?? 0} onChange={(v) => setPause(w, v)} testid={`dm-dpause-${w}`} />
-          ))}
-        </div>
-      )}
 
       <Btn onClick={onGo} disabled={!decision.next} testid="dm-go">
         {decision.next ? t.go : t.pickNext}
@@ -877,7 +877,7 @@ function PauseChips({ label, value, onChange, testid, disabled }: { label: strin
           disabled={disabled}
           onClick={() => onChange(v)}
           data-testid={`${testid}-${v}`}
-          className={`min-w-10 rounded-full px-2 py-0.5 font-mono border-2 disabled:opacity-60 ${value === v ? "bg-[#7b2cbf] border-[#7b2cbf] text-white" : "border-[#7b2cbf]/40 bg-white/60"}`}
+          className={`min-w-11 min-h-9 rounded-full px-2 py-1 font-mono border-2 disabled:opacity-60 ${value === v ? "bg-[#7b2cbf] border-[#7b2cbf] text-white" : "border-[#7b2cbf]/40 bg-white/60"}`}
         >
           {v === 0 ? "0" : `${v}′`}
         </button>
@@ -891,7 +891,7 @@ function Verdict({ msg, testid, t }: { msg: Msg; testid: string; t: Dict }) {
   return (
     <div className={`rounded-lg p-3 text-sm border-2 ${msg.tone === "bad" ? "border-[#c81e3a] bg-[#fbe0e0]" : "border-[#2e6e5a] bg-[#dff0e4]"}`} data-testid={testid}>
       <Stamp ok={msg.tone !== "bad"} text={msg.tone === "bad" ? t.rejected : t.approved} />
-      <p className="mt-2">{msg.text}</p>
+      <p className="mt-2">{msg.problem ? problemText(t, msg.problem) : msg.text}</p>
     </div>
   );
 }
@@ -916,7 +916,7 @@ function WaypointCard({ id, t }: { id: WaypointId; t: Dict }) {
   return (
     <div className="rounded border border-[#24261f]/30 bg-white/50 p-2 text-sm" data-testid="dm-wp-info">
       <div className="font-bold">
-        {w.id} · {w.name} <span className="font-mono">({w.h} m)</span>
+        {w.id} · {t.names[id]} <span className="font-mono">({w.h} m)</span>
       </div>
       <div className="text-xs mt-0.5">{t.notes[id]}</div>
       <div className="text-xs mt-1 font-mono">

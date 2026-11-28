@@ -6,7 +6,11 @@ import {
   AI_HITTERS,
   attackOptions,
   bestDecision,
+  blockRead,
   effectiveBlockers,
+  makeSituation,
+  passQuality,
+  rng,
   replay,
   resolveAttack,
   type Decision,
@@ -196,5 +200,36 @@ describe("myroslav validate", () => {
       if (ds.length > 200) break;
     }
     if (s.phase.kind === "over" && s.phase.winner === "them") expect(fail({ formation: SOLUTION_FORMATION, seed, decisions: ds })).toMatch(/AI won/);
+  });
+});
+
+describe("myroslav fairness", () => {
+  it("every situation in every rotation has at least one killing read", () => {
+    for (const z of [1, 2, 3, 4, 5, 6] as const)
+      for (const q of ["A", "B", "C"] as const)
+        for (let seed = 0; seed < 200; seed++) {
+          const st = makeSituation(rng(seed * 7 + z), z, q, false);
+          const kill = st.options.some((o) => (["line", "cross", "tip", "tool"] as const).some((sh) => resolveAttack(st, o, sh).result === "kill"));
+          expect(kill, `${z}/${q}/${st.config}`).toBe(true);
+        }
+  });
+  it("the on-screen block read matches the engine", () => {
+    for (let seed = 0; seed < 300; seed++) {
+      const st = makeSituation(rng(seed), 1, (["A", "B", "C"] as const)[seed % 3], false);
+      for (const o of st.options) {
+        const r = blockRead(st, o);
+        expect(r.n).toBe(effectiveBlockers(st, o));
+        if (r.n === 1 && r.shade && o.role !== "OPP" && o.role !== "OH1") {
+          const other = r.shade === "line" ? "cross" : "line";
+          expect(resolveAttack(st, o, other).result).toBe("kill");
+          expect(resolveAttack(st, o, r.shade).result).toBe("stuffed");
+        }
+      }
+    }
+  });
+  it("pass window is generous (A within ±0.25)", () => {
+    expect(passQuality(0.24)).toBe("A");
+    expect(passQuality(-0.5)).toBe("B");
+    expect(passQuality(0.7)).toBe("C");
   });
 });

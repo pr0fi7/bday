@@ -113,7 +113,7 @@ export function TennisStage({ onWin, onFunny }: { onWin: (game: number, points: 
   };
 
   const lunge = lungeLane(pose);
-  const tailLabel = pose.tail === -1 ? "⬅ tail: leaps LEFT" : pose.tail === 1 ? "tail: leaps RIGHT ➡" : "calm tail: stays";
+  const tailLabel = pose.tail === -1 ? "⬅ leaps LEFT" : pose.tail === 1 ? "leaps RIGHT ➡" : "tail calm: stays";
   const showGhost = hintLevel >= 2 && pose.tail !== 0;
   const pointNo = st.points.length;
   const tailsOn = pointNo >= 2;
@@ -170,7 +170,7 @@ export function TennisStage({ onWin, onFunny }: { onWin: (game: number, points: 
               {pose.at === l && (
                 <motion.div key={`${st.points.length}-${st.cur.length}`} initial={{ y: -10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="absolute top-3 flex flex-col items-center">
                   <span className="text-5xl drop-shadow">🐉</span>
-                  <span className="mt-1 rounded-full bg-black/60 px-2 text-xs font-mono" style={{ color: SAND }} data-testid="dragon-tail">
+                  <span className="mt-1 rounded-full bg-black/60 px-2 text-xs font-mono whitespace-nowrap" style={{ color: SAND }} data-testid="dragon-tail">
                     {tailLabel}
                   </span>
                 </motion.div>

@@ -15,7 +15,7 @@ Translation:
 
 ## Winning actions
 1. **SCOUT** page — tap on the map: **exit 2** (green "2") → corner below it → **夜市** (night market) →
-   **星光廟** corner (temple) → corner to the right → **攝影棚** (studio). Status shows "ROUTE LOCKED".
+   **星光廟** corner (temple) → corner to the right → **攝影棚** (studio). Status shows "ROUTE LOCKED ✓" and a green "Test walk OK" banner (a wrong route ending at the studio shows the funny failure reason immediately).
    (Node ids: E2 → a22 → market → a32 → a33 → studio.)
 2. **EDIT** page — put on V1 in this order (drag from the bin or tap ＋; reorder with drag or Inspector "◀ Move / Move ▶"):
    1. `A001_C018.mov` (exit 2 sign) 2. `A001_C021.mov` (night market) 3. `A003_C009.mov` (temple) 4. `B004_C001.mov` (studio).

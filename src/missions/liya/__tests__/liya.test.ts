@@ -13,7 +13,7 @@ const win = (): LiyaEvidence => ({
     jour: { answer: "journey and journal" },
     canis: { answer: "Canary islands", viewers: true },
     box: { answer: "shoes" },
-    posh: { answer: "to stay out of the sun" },
+    posh: { answer: "Posh" },
     blog: { answer: "blog" },
     blitz: { answer: ["listen", "Roam", "have"] },
   },
@@ -50,7 +50,7 @@ describe("liya validate", () => {
     w.chgk.jour = { answer: "journey" }; // only half of it
     expect(fail(w)).toMatch(/Nº1/);
     const v = win();
-    v.chgk.posh = { answer: "for the sea view", viewers: true };
+    v.chgk.posh = { answer: "shade", viewers: true };
     expect(fail(v)).toMatch(/Nº3/);
   });
 
@@ -97,14 +97,14 @@ describe("liya mechanics", () => {
     const ok: Record<string, string[]> = {
       jour: ["Journey, journal", "journal & journey", "jorney and journal"],
       canis: ["Canary Islands", "the Canaries", "canary", "Канары"],
-      posh: ["shade", "to avoid the hot sun", "the cooler side", "в тени", "less heat"],
-      blog: ["Blog", "weblog", "web-log", "we blog"],
+      posh: ["Posh", "P.O.S.H.", "posh — port out, starboard home", "Port out starboard home", "poshe"],
+      blog: ["Blog", "we blog", "We BLOG!", "блог"],
     };
     const bad: Record<string, string[]> = {
       jour: ["journey", "diary", ""],
       canis: ["Galapagos", "dogs"],
-      posh: ["the view", "cheaper", "starboard"],
-      blog: ["log", "diary", "vlog"],
+      posh: ["shade", "fancy", "starboard", "port"],
+      blog: ["log", "web", "vlog", "weblog"],
     };
     for (const q of QUESTIONS) {
       for (const a of ok[q.id]) expect(checkQuestion(q, a), `${q.id}: ${a}`).toBe(true);
@@ -139,7 +139,8 @@ describe("liya mechanics", () => {
     // friction: a harder flick spins longer and further
     expect(spinDuration(1600)).toBeGreaterThan(spinDuration(800));
     expect(spinRest(0, 1600)).toBeGreaterThan(spinRest(0, 800));
-    expect(spinRest(0, 1200)).toBeGreaterThan(720);
+    expect(spinRest(0, 1200)).toBeGreaterThan(540); // still well over a full turn
+    expect(spinDuration(1600)).toBeLessThan(3); // no dead waiting at the table
   });
 
   it("every envelope and the final letter are hidden in a real spot", () => {

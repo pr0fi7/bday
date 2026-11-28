@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { validate } from "../validate";
 import { DEAL_IDS, DEALS, evaluateAll, legalCheck, outcome, POLICIES, POLICY_IDS, sanitizeAgreement, type Agreement, type DealId } from "../model";
-import { ask, detectTopics, objectionFor, reactTo, revealPlausible, type Reveal } from "../dialogue";
+import { ask, detectTopics, objectionFor, reactTo, revealPlausible, SUGGESTED_QUESTIONS, type Reveal } from "../dialogue";
 
 /** Keyword reveals that the deterministic dialogue re-confirms. */
 const ALL_REVEALS: Reveal[] = [
   { group: "residents", question: "Honestly, what is the real problem with the late nights?", via: "words" },
-  { group: "students", question: "What do you actually want?", via: "words" },
+  { group: "students", question: "Why do you need three cheap nights?", via: "words" },
   { group: "business", question: "Does the market really need to be weekly?", via: "words" },
   { group: "cinema", question: "How do you pay the bills in winter?", via: "words" },
 ];
@@ -67,6 +67,17 @@ describe("winning combinations (no single correct answer)", () => {
     expect(wins).toBeGreaterThanOrEqual(15);
     expect(coalitions.size).toBe(5);
     expect(noDealWins).toBe(0);
+  });
+});
+
+describe("the storm twist", () => {
+  it("buying everyone off with public demands looks like 3/4 before the storm, then breaks the budget", () => {
+    const payOff: Agreement = { policies: { access: "lift", roof: "full", late: "nightly", students: "three", market: "weekly" }, deals: [] };
+    expect(legalCheck(payOff, false).valid).toBe(true);
+    expect(outcome(payOff).accepting.length).toBe(3);
+    expect(legalCheck(payOff, true).cost).toBe(110);
+    const r = validate(evidenceFor(payOff));
+    expect(!r.ok && r.reason).toMatch(/OVER BUDGET/);
   });
 });
 
@@ -132,22 +143,47 @@ describe("failing proposals", () => {
 });
 
 describe("free-form dialogue", () => {
-  it("reveals hidden needs with varied phrasing", () => {
-    expect(ask("residents", "What's the REAL problem here?", false).reveals).toBe("residents");
-    expect(ask("residents", "is it about the late nights?", false).reveals).toBe("residents");
-    expect(ask("students", "would you accept fewer discount nights?", false).reveals).toBe("students");
-    expect(ask("students", "Do you want a say in the films", false).reveals).toBe("students");
-    expect(ask("business", "honestly, what would make you happy", false).reveals).toBe("business");
-    expect(ask("business", "does the market really need to be weekly", false).reveals).toBe("business");
-    expect(ask("cinema", "how will you survive the winter?", false).reveals).toBe("cinema");
-    expect(ask("cinema", "is it about money?", false).reveals).toBe("cinema");
+  it("asking WHY about a position (or straight at the hidden need) reveals, with varied phrasing", () => {
+    const yes: [Parameters<typeof ask>[0], string][] = [
+      ["residents", "Why are you against late screenings?"],
+      ["residents", "is it about the late nights?"],
+      ["residents", "Would weekends be ok?"],
+      ["residents", "Do your neighbours work early?"],
+      ["students", "would you accept fewer discount nights?"],
+      ["students", "Would one cheap night be enough?"],
+      ["students", "Do you want a say in the films"],
+      ["business", "does the market really need to be weekly"],
+      ["business", "What do the shops need?"],
+      ["business", "Would a monthly market work?"],
+      ["cinema", "how will you survive the winter?"],
+      ["cinema", "is it about money?"],
+      ["cinema", "How's the cinema doing financially?"],
+      ["cinema", "What else do you need besides the roof?"],
+    ];
+    for (const [g, q] of yes) expect(ask(g, q, false).reveals, q).toBe(g);
   });
-  it("suggested warm-up chips and small talk do not reveal", () => {
+  it("plain position questions and small talk do not reveal", () => {
     expect(ask("residents", "hello!", false).reveals).toBeUndefined();
     expect(ask("residents", "What do you want?", false).reveals).toBeUndefined();
+    expect(ask("students", "What are your demands?", false).reveals).toBeUndefined();
     expect(ask("cinema", "how bad is the roof", false).reveals).toBeUndefined();
+    expect(ask("cinema", "How much does the roof cost?", false).reveals).toBeUndefined();
     expect(ask("business", "blorp", false).reveals).toBeUndefined();
     expect(detectTopics("tell me about the pigeon")).toContain("pigeon");
+  });
+  it("a generic probe earns a clue; any real follow-up then reveals (two-step)", () => {
+    for (const g of ["residents", "students", "business", "cinema"] as const) {
+      for (const chip of SUGGESTED_QUESTIONS[g]) expect(ask(g, chip, false).reveals, chip).toBeUndefined();
+      const c = ask(g, "What do you really need?", false);
+      expect(c.reveals).toBeUndefined();
+      expect(c.primes).toBe(true);
+      expect(ask(g, "go on, what is it?", false, true).reveals).toBe(g);
+      expect(ask(g, "thanks!", false, true).reveals).toBeUndefined();
+    }
+    const twoStep: Reveal = { group: "cinema", primer: "What keeps you up at night?", question: "how do you get through the year?", via: "words" };
+    expect(revealPlausible(twoStep)).toBe(true);
+    expect(revealPlausible({ ...twoStep, question: "what is it?" })).toBe(true);
+    expect(revealPlausible({ ...twoStep, primer: "nice weather", question: "what is it?" })).toBe(false);
   });
   it("re-asking does not re-reveal but names the deal", () => {
     const r = ask("cinema", "money?", true);

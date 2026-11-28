@@ -92,7 +92,7 @@ export function angleToSector(angle: number, index: number): number {
  * Friction model of the spinning top: angular speed decays exponentially, ω(t) = ω0·e^(−t/τ).
  * θ(t) = θ0 + ω0·τ·(1 − e^(−t/τ)). The top "stops" once ω < STOP_SPEED.
  */
-export const SPIN_TAU = 0.85; // seconds
+export const SPIN_TAU = 0.6; // seconds — a button spin settles in ~2.5 s (no dead waiting)
 export const STOP_SPEED = 18; // deg/s
 export function spinAngle(theta0: number, omega0: number, t: number, tau = SPIN_TAU): number {
   return theta0 + omega0 * tau * (1 - Math.exp(-t / tau));

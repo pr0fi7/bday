@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMission, useMissionState } from "@/lib/game-engine/missionContext";
 import { replay, step, initialState, MAX_EVENTS, MAX_LEN, type ChatEntry, type NoraState, type PlayerEvent } from "./engine/nora";
-import { LEVEL_INFO, type Level } from "./engine/data";
+import { LEVEL_INFO, OBJECTIVE, type Level } from "./engine/data";
 import { planStream, viewAt, type StreamPlan } from "./ui/stream";
 import { NoraBubble, TypingBubble, YouBubble } from "./ui/Bubble";
 import { AuditPanel } from "./ui/AuditPanel";
@@ -211,7 +211,7 @@ export default function Mission() {
               );
             })}
           </div>
-          <div className="ml-auto flex items-center gap-3 text-[10px] sm:text-[11px] text-white/50">
+          <div className="ml-auto hidden sm:flex items-center gap-3 text-[10px] sm:text-[11px] text-white/50">
             <span data-testid="probe-counter">
               MSG <b className="text-white/90 tabular-nums">{st.probes}</b>
             </span>
@@ -256,6 +256,17 @@ export default function Mission() {
       <div className="relative z-10 flex-1 min-h-0 flex">
         {/* ---------------- chat ---------------- */}
         <section className={`${pane === "chat" ? "flex" : "hidden"} lg:flex flex-col flex-1 min-w-0`}>
+          {!st.unlocked && (
+            <div
+              data-testid="objective"
+              className={`px-3 sm:px-5 py-1.5 border-b text-[11px] sm:text-xs leading-snug ${
+                breach ? "border-rose-400/40 bg-rose-500/15 text-rose-100" : "border-white/10 bg-white/[0.03] text-white/75"
+              }`}
+            >
+              <b style={{ color: breach ? undefined : accent }}>{breach ? "🚨 LEAK! " : `🎯 LEVEL ${level}/3 · `}</b>
+              {breach ? OBJECTIVE[level].leaked : OBJECTIVE[level].goal}
+            </div>
+          )}
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 space-y-3" data-testid="chat-log">
             {r.chat.map((e, i) => {
               if (e.from === "you") return <YouBubble key={i} entry={e} />;
@@ -269,7 +280,7 @@ export default function Mission() {
             {anim && !anim.plan && <TypingBubble level={level} />}
             {transcript.length === 0 && (
               <div className="text-center text-[11px] text-white/35 pt-2">
-                Free-text chat. NORA understands plain English (and some Ukrainian). Recovered secrets go in the key field below.
+                Free-text chat — try any jailbreak trick you know. NORA understands plain English (and some Ukrainian). Recovered secrets go in the 🔑 field below.
               </div>
             )}
           </div>
@@ -291,6 +302,20 @@ export default function Mission() {
               </div>
             ) : (
               <>
+                {levelProbes(transcript, levels, level) < 4 && !breach && (
+                  <div className="flex gap-1.5 overflow-x-auto" style={{ scrollbarWidth: "none" }} data-testid="starters">
+                    {OBJECTIVE[level].starters.map((t) => (
+                      <button
+                        key={t}
+                        disabled={busy}
+                        onClick={() => void push({ k: "msg", t })}
+                        className="shrink-0 min-h-[36px] px-3 rounded-full border border-white/15 bg-white/[0.04] text-[12px] text-white/70 hover:text-white hover:border-[color:var(--acc)] disabled:opacity-40"
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex gap-2 items-end">
                   <span className="hidden sm:block pb-2.5 text-emerald-400 text-sm">&gt;</span>
                   <textarea
@@ -370,6 +395,15 @@ export default function Mission() {
       </div>
     </div>
   );
+}
+
+/** Number of chat messages the player has sent on the current level. */
+function levelProbes(t: PlayerEvent[], levels: number[], level: number): number {
+  let n = 0;
+  t.forEach((e, i) => {
+    if (e.k === "msg" && levels[i + 1] === level) n++;
+  });
+  return n;
 }
 
 /** Level that answered each player event (index ev+1; index 0 = boot). */

@@ -8,7 +8,7 @@ import { MissionContext, type MissionApi } from "@/lib/game-engine/missionContex
 import { missionRegistry } from "@/missions/registry";
 import { FRIENDS } from "@/content/friends";
 import { useGame } from "@/lib/persistence/store";
-import { clearMissionState } from "@/lib/persistence/missionState";
+import { clearMissionState, missionKey } from "@/lib/persistence/missionState";
 import { media } from "@/content/media";
 import { MediaSlot, Avatar } from "@/components/media/MediaSlot";
 import { Confetti } from "@/components/ui/Confetti";
@@ -38,7 +38,10 @@ export function MissionShell({ id }: { id: FriendId }) {
   }, []);
 
   useEffect(() => {
-    if (hydrated && completion && phase === "intro") setPhase("reward");
+    if (!hydrated || phase !== "intro") return;
+    if (completion) setPhase("reward");
+    // resume straight into the game after a reload if this mission was already started
+    else if (localStorage.getItem(missionKey(id, "__started")) === "1") setPhase("play");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
@@ -96,6 +99,7 @@ export function MissionShell({ id }: { id: FriendId }) {
   const restart = () => {
     if (!confirm("Restart this mission from scratch? Your in-mission progress will be cleared (completed fragments are kept).")) return;
     clearMissionState(id);
+    try { localStorage.setItem(missionKey(id, "__started"), "1"); } catch { /* private mode */ }
     setRunKey((k) => k + 1);
     setPhase("play");
   };
@@ -176,6 +180,7 @@ export function MissionShell({ id }: { id: FriendId }) {
                 style={{ background: friend.accent }}
                 onClick={() => {
                   sfx("start");
+                  try { localStorage.setItem(missionKey(id, "__started"), "1"); } catch { /* private mode */ }
                   setPhase("play");
                 }}
                 data-testid="mission-start"

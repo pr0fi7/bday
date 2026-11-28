@@ -10,6 +10,9 @@ import {
   CONFIG_TEXT,
   SCOUT,
   SERVE_ZONES,
+  PASS_A,
+  PASS_B,
+  blockRead,
   passQuality,
   shadeFor,
   type AIHitter,
@@ -19,6 +22,7 @@ import {
   type MatchState,
   type OptionId,
   type ServeZone,
+  type Situation,
   type Shot,
   type Spot,
 } from "./rally";
@@ -40,7 +44,7 @@ function shotEnd(spot: Spot, shot: Shot): P {
     case "cross":
       return spot === "L" ? { x: 7.2, y: -6.4 } : spot === "R" ? { x: 1.8, y: -6.4 } : { x: 1.4, y: -6.4 };
     case "tip":
-      return { x, y: -2.1 };
+      return { x, y: -2.65 };
     case "tool":
       return spot === "R" ? { x: 9.5, y: -4.5 } : { x: -0.5, y: -4.5 };
   }
@@ -73,9 +77,9 @@ function ballPath(ev: MatchEvent | undefined): { a: P; b: P } | null {
   return null;
 }
 
-function Blockers({ state }: { state: MatchState }) {
+function Blockers({ state, sit, chosen }: { state: MatchState; sit: Situation | null; chosen: AttackOption | null }) {
   const ph = state.phase;
-  if (ph.kind !== "attack") {
+  if (!sit) {
     // in defence these are OUR blockers waiting for the call; otherwise the AI front row
     const ours = ph.kind === "defend";
     return (
@@ -86,7 +90,7 @@ function Blockers({ state }: { state: MatchState }) {
       </g>
     );
   }
-  const sit = ph.sit;
+  const read = chosen ? blockRead(sit, chosen) : null;
   const groups: Record<Spot, typeof sit.blockers> = { L: [], M: [], R: [] };
   sit.blockers.forEach((b) => groups[b.spot].push(b));
   return (
@@ -99,8 +103,8 @@ function Blockers({ state }: { state: MatchState }) {
           if (n === 1 && sp === "M") x += sit.shade.M === "line" ? -0.4 : 0.4;
           return (
             <g key={`${sp}${i}`} transform={`translate(${x} ${b.committed ? -1.0 : -0.55})`}>
-              <rect x={-0.38} y={-0.25} width={0.76} height={0.5} rx={0.15} fill="#ef4444" stroke="#fff" strokeWidth={0.05} />
-              <text y={0.12} fontSize={0.3} textAnchor="middle" fontWeight={900} fill="#fff">
+              <rect x={-0.42} y={-0.3} width={0.84} height={0.6} rx={0.15} fill="#ef4444" stroke="#fff" strokeWidth={0.05} />
+              <text y={0.13} fontSize={0.36} textAnchor="middle" fontWeight={900} fill="#fff">
                 ✋
               </text>
               {b.committed && (
@@ -116,6 +120,31 @@ function Blockers({ state }: { state: MatchState }) {
             </g>
           );
         }),
+      )}
+      {/* projected block for the chosen hitter: who slides over, what it looks like in the air */}
+      {read && chosen && chosen.tempo !== "dump" && (
+        <g data-testid="block-read">
+          {read.slid > 0 &&
+            Array.from({ length: read.slid }).map((_, k) => (
+              <line
+                key={k}
+                x1={4.5}
+                y1={-0.55 - k * 0.25}
+                x2={SPOT_X[chosen.spot] + (chosen.spot === "L" ? 0.6 : -0.6)}
+                y2={-0.55 - k * 0.25}
+                stroke="#fde047"
+                strokeWidth={0.09}
+                strokeDasharray="0.2 0.12"
+                markerEnd="url(#myro-arrow)"
+              />
+            ))}
+          <g transform={`translate(${Math.min(7.4, Math.max(1.6, SPOT_X[chosen.spot]))} -1.75)`}>
+            <rect x={-1.6} y={-0.33} width={3.2} height={0.6} rx={0.3} fill={read.n === 0 ? "#16a34a" : read.n >= 2 || read.commit ? "#b91c1c" : "#ca8a04"} stroke="#fff" strokeWidth={0.04} />
+            <text y={0.09} fontSize={0.3} textAnchor="middle" fontWeight={900} fill="#fff">
+              {read.commit ? "MIDDLE JUMPED" : read.n === 0 ? "OPEN NET" : read.n === 1 ? `1 BLOCK · TAKES ${read.shade!.toUpperCase()}` : read.n === 2 ? "DOUBLE BLOCK" : "TRIPLE BLOCK"}
+            </text>
+          </g>
+        </g>
       )}
       {/* back-row defence */}
       {(sit.tipCover
@@ -150,7 +179,7 @@ function PassMeter({ test, onPass }: { test: boolean; onPass: (v: number) => voi
   const [v, setV] = useState(-1);
   const vRef = useRef(-1);
   useEffect(() => {
-    const period = test ? 12000 : 1500;
+    const period = test ? 12000 : 1800;
     const t0 = performance.now();
     let raf = 0;
     const loop = (now: number) => {
@@ -178,8 +207,8 @@ function PassMeter({ test, onPass }: { test: boolean; onPass: (v: number) => voi
   return (
     <div className="space-y-2">
       <div className="relative h-5 overflow-hidden rounded-full bg-red-500/40" aria-hidden>
-        <div className="absolute inset-y-0 left-[25%] right-[25%] bg-yellow-400/60" />
-        <div className="absolute inset-y-0 left-[40%] right-[40%] bg-emerald-400" />
+        <div className="absolute inset-y-0 bg-yellow-400/60" style={{ left: `${(1 - PASS_B) * 50}%`, right: `${(1 - PASS_B) * 50}%` }} />
+        <div className="absolute inset-y-0 bg-emerald-400" style={{ left: `${(1 - PASS_A) * 50}%`, right: `${(1 - PASS_A) * 50}%` }} />
         <div className="absolute inset-y-[-2px] w-1.5 rounded bg-white shadow" style={{ left: `calc(${(v + 1) * 50}% - 3px)` }} />
       </div>
       <button
@@ -193,7 +222,7 @@ function PassMeter({ test, onPass }: { test: boolean; onPass: (v: number) => voi
       >
         PASS!
       </button>
-      <p className="text-[11px] text-white/60">Tap (or Space) when the needle is in the green: green = perfect pass, yellow = OK, red = scramble.</p>
+      <p className="text-[11px] text-white/60">Green = A pass (all sets) · yellow = B (no quick/dump) · red = C (high ball only). Tap or Space.</p>
     </div>
   );
 }
@@ -224,6 +253,10 @@ export function Match(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decisionsCount]);
   const sit = ph.kind === "attack" ? ph.sit : null;
+  // keep the last attack situation on screen while the point result is shown
+  const lastSit = useRef<Situation | null>(null);
+  if (sit) lastSit.current = sit;
+  const shownSit = sit ?? ((holding || ph.kind === "over") && lastBall?.ball?.from === "attack" ? lastSit.current : null);
   const chosen = sit?.options.find((o) => o.id === opt) ?? null;
   const path = ballPath(lastBall);
 
@@ -233,7 +266,7 @@ export function Match(props: {
 
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(0,420px)_1fr] lg:items-start" data-testid="rally" data-phase={holding ? "point" : ph.kind}>
-      <div className="relative mx-auto w-full max-w-[420px]" style={{ maxWidth: "min(420px, 46vh)" }}>
+      <div className="relative mx-auto w-full max-w-[420px]" style={{ maxWidth: "min(420px, 44vh)" }}>
         <svg viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`} className="block h-auto w-full select-none rounded-lg" style={{ background: "#1d4f91", touchAction: "manipulation" }} data-testid="match-court">
           <rect x={0} y={-9} width={9} height={9} fill="#c2410c" stroke="#fff" strokeWidth={0.06} />
           <rect x={0} y={0} width={9} height={4.8} fill="#e8833a" stroke="#fff" strokeWidth={0.06} />
@@ -242,8 +275,16 @@ export function Match(props: {
           <text x={4.5} y={-9.4} fontSize={0.42} textAnchor="middle" fill="#fff" opacity={0.75} fontWeight={800}>
             THE AI
           </text>
-          <text x={0.15} y={3.45} fontSize={0.26} fill="#fff" opacity={0.6}>
-            3 m line — back-row attackers take off behind it
+          <defs>
+            <marker id="myro-arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto">
+              <path d="M0 0 L10 5 L0 10 z" fill="#fde047" />
+            </marker>
+          </defs>
+          <text x={0.12} y={3.4} fontSize={0.26} fill="#fff" opacity={0.7} fontWeight={700}>
+            3 m
+          </text>
+          <text x={8.88} y={3.4} fontSize={0.26} fill="#fff" opacity={0.7} fontWeight={700} textAnchor="end">
+            back row ↓
           </text>
 
           {ph.kind === "serve" &&
@@ -287,7 +328,7 @@ export function Match(props: {
 
           {/* net */}
           <rect x={-0.6} y={-0.09} width={10.2} height={0.18} fill="#f8fafc" />
-          <Blockers state={state} />
+          <Blockers state={state} sit={shownSit} chosen={holding ? null : chosen} />
 
           {/* our attack options */}
           {sit &&
@@ -311,10 +352,13 @@ export function Match(props: {
             (chosen.id === "dump" ? (["tip"] as Shot[]) : (["line", "cross", "tip", "tool"] as Shot[])).map((s) => {
               const a = optPos(chosen);
               const b = shotEnd(chosen.spot, s);
+              const lx = Math.min(8.6, Math.max(0.4, b.x));
               return (
-                <g key={s} opacity={0.85}>
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fff" strokeWidth={0.06} strokeDasharray="0.2 0.15" />
-                  <text x={b.x} y={b.y - 0.2} fontSize={0.32} textAnchor="middle" fontWeight={900} fill="#fff" style={{ paintOrder: "stroke" }} stroke="#0b1d3a" strokeWidth={0.08}>
+                <g key={s} onClick={() => decide({ t: "attack", option: chosen.id, shot: s })} style={{ cursor: "pointer" }} data-testid={`court-shot-${s}`}>
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#fff" strokeWidth={0.06} strokeDasharray="0.2 0.15" opacity={0.85} />
+                  <rect x={lx - 0.95} y={b.y - 0.95} width={1.9} height={1.3} fill="transparent" />
+                  <rect x={lx - 0.8} y={b.y - 0.75} width={1.6} height={0.75} rx={0.37} fill="#fff" stroke="#0b1d3a" strokeWidth={0.05} />
+                  <text x={lx} y={b.y - 0.27} fontSize={0.36} textAnchor="middle" fontWeight={900} fill="#0b1d3a">
                     {s.toUpperCase()}
                   </text>
                 </g>
@@ -374,6 +418,9 @@ export function Match(props: {
             <div className="mt-1 text-2xl font-black tabular-nums">
               {state.us} : {state.them}
             </div>
+            <p className="mt-1 text-xs text-white/80" data-testid="point-why">
+              {pointEv.text}
+            </p>
             <button className="mt-2 w-full rounded-md bg-[#ffb703] px-4 py-2.5 font-black uppercase text-[#0b1d3a]" onClick={() => setAck(decisionsCount)} data-testid="next-rally">
               Next rally ▶
             </button>
@@ -391,7 +438,7 @@ export function Match(props: {
           <div className="rounded-lg border border-white/10 bg-[#0b1d3a] p-3">
             <div className="text-sm font-black uppercase">🎯 Our serve · {serverRole(state.setterZone)} ({TRAITS[serverRole(state.setterZone)].nick})</div>
             <p className="mt-1 text-xs text-white/70">
-              Scouting map: their reception success per zone. Tap a zone to serve there. Whoever passes it can&apos;t attack comfortably, so think who will hit next. (Serving team: no overlap rule any more — stand where you like.)
+              Tap a zone on the court. % = their pass success there (red = they shank it).
             </p>
             <ScoutList />
           </div>
@@ -419,7 +466,7 @@ export function Match(props: {
               {sit.transition ? "Transition attack" : "Attack"} · pass <span className={sit.pass === "A" ? "text-emerald-400" : sit.pass === "B" ? "text-yellow-300" : "text-red-400"}>{sit.pass}</span>
             </div>
             <p className="mt-1 text-xs text-white/70" data-testid="block-text">
-              {CONFIG_TEXT[sit.config]} {sit.tipCover ? "A defender is UP behind the block." : "Nobody up behind the block."}
+              {CONFIG_TEXT[sit.config]} <b className={sit.tipCover ? "text-red-300" : "text-emerald-300"}>{sit.tipCover ? "Defender UP for tips." : "Nobody covers the tip."}</b>
             </p>
             <div className="mt-2 text-[10px] font-black tracking-widest text-white/50">1 · SET WHO?</div>
             <div className="mt-1 grid grid-cols-2 gap-1.5">
@@ -432,6 +479,9 @@ export function Match(props: {
                 >
                   {o.label}
                   <span className="block text-[10px] font-normal opacity-70">{TRAITS[o.role].nick}</span>
+                  <span className={`mt-0.5 block text-[10px] font-black ${opt === o.id ? "" : "text-[#fde047]"}`} data-testid={`read-${o.id}`}>
+                    ✋ {blockRead(sit, o).short}
+                  </span>
                 </button>
               ))}
             </div>

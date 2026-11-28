@@ -18,8 +18,9 @@ The first overlap fault triggers meme interrupt #0.
 The AI serves first. Win while receiving = SIDE-OUT: we rotate (setter z1→z6→z5…) and serve. Win on our serve = point, keep serving.
 Lose on our serve = they get the serve (no rotation for us). Losing the set → "Replay from 14:14" (new seed).
 
-- **Pass** (receiving): tap when the needle is in the green → A pass (all options), yellow → B (no quick / dump), red → C (high ball only).
-- **Attack**: read the block + defence, pick hitter and shot.
+- **Pass** (receiving, wide window |v| ≤ 0.25, 1.8 s sweep): tap when the needle is in the green → A pass (all options), yellow → B (no quick / dump), red → C (high ball only).
+- **Attack**: read the block + defence, pick hitter and shot (each hitter button and the court show the block he will actually face after slides, e.g. "double (1 slides over)", "1 blocker (late) · takes CROSS"). Shots can be tapped on the court too.
+  - Every generated situation has at least one killing read (unit-tested), so a correct read never loses a point; only seeded AI digs prolong rallies.
   - Never spike line/cross into a double (2 blockers). High balls (B/C pass) let their reading middle close a double on the wing.
   - Tool (block-out) kills vs a double, or vs a single blocker who "takes LINE". Tool with no block or vs a blocker taking cross = OUT.
   - Single blocker: hit the other side. Tip kills unless an AI defender is "UP for tips".

@@ -45,19 +45,16 @@ export function PhotoTimeline({
                   <span className="opacity-60">{i === 0 ? "oldest" : i === order.length - 1 ? "newest" : ""}</span>
                 </div>
                 <Polaroid m={m} showCity />
-                <div className="rounded bg-[#1d1d1d] text-[#9fe39f] px-1.5 py-1 text-[10px] leading-tight break-all" style={{ fontFamily: TYPE }}>
+                <div className="rounded bg-[#1d1d1d] text-[#9fe39f] px-1.5 py-1 text-[11px] sm:text-xs leading-tight break-all" style={{ fontFamily: TYPE }}>
                   <span className="opacity-60">EXIF·DateTimeOriginal</span>
                   <br />
                   <span data-testid={`exif-${id}`}>{solved ? stampDate(m) : c.exif}</span>
                 </div>
                 <div
-                  className="relative rounded px-2 py-1 text-[10px] leading-tight border border-dashed"
+                  className="relative rounded px-2 py-1 text-[11px] sm:text-xs leading-tight border border-dashed"
                   style={{ fontFamily: TYPE, color: INK, background: "#fff4d6", borderColor: INK + "66" }}
                 >
                   🎟️ {c.stub}
-                </div>
-                <div className="text-[10px] opacity-75" style={{ fontFamily: SERIF, color: INK }}>
-                  Light & clothes say: {c.season}
                 </div>
                 {!solved && (
                   <div className="flex gap-1.5">
@@ -65,7 +62,7 @@ export function PhotoTimeline({
                       type="button"
                       disabled={i === 0}
                       onClick={() => onMove(i, i - 1)}
-                      className="flex-1 py-1.5 rounded border font-bold disabled:opacity-25"
+                      className="flex-1 py-2 min-h-[40px] rounded border font-bold disabled:opacity-25"
                       style={{ borderColor: INK, color: INK }}
                       data-testid={`move-left-${id}`}
                       aria-label="Move earlier"
@@ -76,7 +73,7 @@ export function PhotoTimeline({
                       type="button"
                       disabled={i === order.length - 1}
                       onClick={() => onMove(i, i + 1)}
-                      className="flex-1 py-1.5 rounded border font-bold disabled:opacity-25"
+                      className="flex-1 py-2 min-h-[40px] rounded border font-bold disabled:opacity-25"
                       style={{ borderColor: INK, color: INK }}
                       data-testid={`move-right-${id}`}
                       aria-label="Move later"

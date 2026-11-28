@@ -340,7 +340,7 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
         <Hazard x={1560} y={1560} k={k} kind="rock" label={t.hzRock} />
         <Hazard x={1850} y={3330} k={k} kind="exposed" label={t.hzExposed} />
         <Hazard x={3150} y={3330} k={k} kind="scree" label={t.hzScree} />
-        <Hazard x={2620} y={1760} k={k} kind="ridge" label={t.hzJoch} />
+        <Hazard x={2800} y={1800} k={k} kind="ridge" label={t.hzJoch} />
 
         {/* active route */}
         {routeLegs.map((s, i) =>
@@ -404,7 +404,12 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
           (Object.entries(HUT_STATUS) as [WaypointId, "open" | "closed"][]).map(([id, st]) => {
             const w = WAYPOINTS[id];
             return (
-              <g key={`hs${id}`} transform={`translate(${w.x - fs(62)} ${w.y - fs(7)})`} data-testid={`dm-hut-status-${id}`}>
+              // D/H: centred below the height label (keeps the trails into B clear); C: left of the point (rockfall sign below)
+              <g
+                key={`hs${id}`}
+                transform={id === "C" ? `translate(${w.x - fs(62)} ${w.y - fs(7)})` : `translate(${w.x - fs(24)} ${w.y + fs(27)})`}
+                data-testid={`dm-hut-status-${id}`}
+              >
                 <rect width={fs(48)} height={fs(14)} rx={fs(3)} fill={st === "open" ? "#2e6e5a" : "#c81e3a"} stroke="#fff" strokeWidth={1} vectorEffect="non-scaling-stroke" />
                 <text x={fs(24)} y={fs(10.5)} textAnchor="middle" fontSize={fs(9.5)} fontWeight={800} fill="#fff" fontFamily="ui-monospace, monospace">
                   {st === "open" ? `✓ ${t.hutOpen}` : `✕ ${t.hutClosed}`}
@@ -458,7 +463,7 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
 
         {/* scale bar */}
         <g transform={`translate(120 ${MAP_H - 140})`} fontFamily="ui-monospace, monospace" fontSize={55} fill="#1f2a24">
-          <rect x={-40} y={-90} width={1140} height={150} fill="#fffdf5" opacity={0.85} />
+          <rect x={-40} y={-90} width={1600} height={150} fill="#fffdf5" opacity={0.85} />
           {[0, 1, 2, 3, 4].map((i) => (
             <rect key={i} x={i * 250} y={0} width={250} height={26} fill={i % 2 ? "#fffdf5" : "#1f2a24"} stroke="#1f2a24" strokeWidth={1} vectorEffect="non-scaling-stroke" />
           ))}
@@ -467,7 +472,7 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
               {m === 1000 ? "1 km" : m}
             </text>
           ))}
-          <text x={1060} y={22} fontSize={44}>
+          <text x={1300} y={22} fontSize={44}>
             1:25 000
           </text>
         </g>
@@ -498,18 +503,6 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
           </text>
         </g>
 
-        {storm && (
-          <g transform={`translate(${MAP_W - 1250} ${MAP_H - 260})`} data-testid="dm-storm-badge">
-            <rect width={1180} height={200} rx={20} fill="#c81e3a" opacity={0.92} />
-            <path d="M80 30L40 110H80L60 175L130 85H90L110 30Z" fill="#ffd400" />
-            <text x={170} y={90} fontSize={58} fontWeight={800} fill="#fff" fontFamily="ui-monospace, monospace">
-              {t.stormBadge(stormTime)}
-            </text>
-            <text x={170} y={160} fontSize={48} fill="#fff" fontFamily="ui-monospace, monospace">
-              {t.stormBadgeSub}
-            </text>
-          </g>
-        )}
       </svg>
 
       {/* zoom controls */}
@@ -542,8 +535,17 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
         </div>
       )}
       {lightning && <div className="absolute inset-0 pointer-events-none bg-[#1f2a44]/15" />}
+      {storm && (
+        <div className="absolute left-2 top-12 md:left-1/2 md:-translate-x-1/2 md:top-14 pointer-events-none flex items-center gap-2 rounded-lg bg-[#c81e3a]/95 text-white px-2.5 py-1 shadow font-mono" data-testid="dm-storm-badge">
+          <span className="text-lg">⚡</span>
+          <span className="leading-tight">
+            <b className="block text-sm">{t.stormBadge(stormTime)}</b>
+            <span className="block text-[10px]">{t.stormBadgeSub}</span>
+          </span>
+        </div>
+      )}
       {ruler.length > 1 && (
-        <div className="absolute left-2 top-2 rounded bg-[#1565c0] text-white text-xs font-mono px-2 py-1 shadow" data-testid="dm-ruler-readout">
+        <div className="absolute left-2 top-12 rounded bg-[#1565c0] text-white text-xs font-mono px-2 py-1 shadow" data-testid="dm-ruler-readout">
           {t.airline((rulerLen / 1000).toFixed(2).replace(".", t.decimal))}
         </div>
       )}

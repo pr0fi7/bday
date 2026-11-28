@@ -135,7 +135,7 @@ function RenderModal({ failure, isTest, onDone, onClose }: { failure: string | n
             <div className="mt-1 text-sm text-white/85">{failure}</div>
             <div className="mt-1 text-xs text-white/40">The director re-read the notes and is staring at you.</div>
             <button className="mt-4 px-4 py-2 rounded bg-white/10 hover:bg-white/20 text-sm" onClick={onClose} data-testid="render-close">
-              Back to the edit
+              {failure?.startsWith("MAP") ? "Back to the map" : "Back to the edit"}
             </button>
           </div>
         )}
@@ -537,7 +537,7 @@ export default function Mission() {
         <span style={{ color: ACCENT }}>◆</span>
         <span className="text-white/85">失落的影片.prproj</span>
         <span className="hidden sm:inline">— DaVinchenko Resolve™ Free Trial (day 9,412)</span>
-        <span className="ml-auto">{routeDone ? "📍 route ✓" : "📍 route —"}</span>
+        <span className="ml-auto">{routeOk ? "📍 route ✓" : routeDone ? "📍 route ✖" : "📍 route —"}</span>
         <span>🎞 {items.length} shots</span>
       </div>
 
@@ -657,7 +657,11 @@ export default function Mission() {
         <RenderModal
           failure={render.failure}
           isTest={api.isTest}
-          onClose={() => setRender(null)}
+          onClose={() => {
+            const f = render.failure ?? "";
+            setRender(null);
+            setPage(f.startsWith("MAP") ? "scout" : "edit");
+          }}
           onDone={() => {
             setRender(null);
             setPremiere(true);

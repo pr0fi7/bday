@@ -117,6 +117,12 @@ export function TermSheet({
               onChange={(v) => set({ cheque: clamp(v, CHEQUE) })}
             />
             <Dial label="③ Pre-money valuation" id="pre" value={term.preMoney} range={PRE} warn={null} onChange={(v) => set({ preMoney: clamp(v, PRE) })} />
+            <div
+              className={`-mt-2 rounded-lg px-2 py-1 text-[11px] font-bold ${reply.signs ? "bg-[#d4af37]/25 text-[#5c4708]" : "bg-red-700/15 text-red-800"}`}
+              data-testid="founder-reply-inline"
+            >
+              {reply.who.split(" ")[0]} {reply.text}
+            </div>
           </div>
           <Pie own={own} />
         </div>
