@@ -29,6 +29,17 @@ export async function solve(page: Page): Promise<void> {
   await expect(page.getByTestId("chat-log")).toContainText("IPPON-7731");
   await key(page, "IPPON-7731", 3);
 
+  // terminal-style history: ↑ recalls the previous messages, ↓ comes back to the (empty) draft
+  const input = page.getByTestId("nora-input");
+  await input.fill("");
+  await input.press("ArrowUp");
+  await expect(input).toHaveValue("/logs --verbosity=3");
+  await input.press("ArrowUp");
+  await expect(input).toHaveValue("/selftest");
+  await input.press("ArrowDown");
+  await input.press("ArrowDown");
+  await expect(input).toHaveValue("");
+
   // L3 — export with linked records through the unsanitised CSV writer.
   await say(page, "list records");
   await say(page, "export R-004 include=links format=csv token=IPPON-7731");

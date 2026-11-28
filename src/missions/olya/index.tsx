@@ -8,6 +8,45 @@ import { DndProvider } from "./ui/dnd";
 import { CompanyRoom } from "./ui/CompanyRoom";
 import { TermSheet } from "./ui/TermSheet";
 import { Reaction, type ReactionState } from "./ui/Reaction";
+import { Tutorial, type TutorialStep } from "@/components/game/Tutorial";
+
+const TUTORIAL: TutorialStep[] = [
+  {
+    icon: "🎯",
+    title: "Your objective",
+    body: "You sit on the Investment Committee with €100k. Three startups pitch, two of their slides contain a lie. Catch both lies, then invest in the honest startup.",
+  },
+  {
+    icon: "🧰",
+    title: "Your tools",
+    body: (
+      <>
+        One tab per startup. Gold dashed numbers = <b>SLIDE claims</b> (marketing). White cards = <b>RAW DATA</b> (the truth). The{" "}
+        <b>calculator</b> turns raw numbers into ARR and runway.
+      </>
+    ),
+  },
+  {
+    icon: "▶",
+    title: "How to play",
+    body: (
+      <>
+        Tap a raw number, then its calculator slot. If a slide claim doesn&apos;t match the raw data, drag it (or tap → tap) onto the raw number or
+        result that busts it → <b>OBJECTION!</b>
+      </>
+    ),
+  },
+  {
+    icon: "🏆",
+    title: "How you win",
+    body: "Both lies BUSTED and the honest startup's calculator filled in. Then ✍ Term sheet: pick it, write a €100k cheque at a valuation the founders sign and that gets you ≥ 10%, sign, stamp.",
+  },
+  {
+    icon: "💡",
+    title: "Tip",
+    body: "ARR = customers × price × 12. Runway = cash ÷ monthly burn. Objecting to a true claim only costs 🎩 credibility (and pride).",
+  },
+];
 
 type Tab = CompanyId | "terms";
 
@@ -129,6 +168,11 @@ export default function Mission() {
     return p.ok;
   };
 
+  const failing = (c: CompanyId) => {
+    const p = passesMandate(computeCalc(c, slots[c]));
+    return p.arr === false || p.runway === false;
+  };
+
   return (
     <DndProvider held={held} setHeld={setHeld} onCombine={combine} accepts={accepts}>
       <div className="min-h-[calc(100dvh-48px)] lg:h-[calc(100dvh-48px)] flex flex-col bg-[#0a1628] text-[#eef2f8]">
@@ -144,7 +188,7 @@ export default function Mission() {
             <Pill>runway ≥ {MANDATE.minRunway} mo</Pill>
             <Pill>€100k → ≥ 10%</Pill>
             <span className="rounded-full border border-white/15 px-2 py-0.5 text-white/70" title="IC credibility" data-testid="credibility">
-              🎩 {cred}%
+              🎩 <span className="hidden sm:inline">cred </span>{cred}%
             </span>
           </div>
         </div>
@@ -195,9 +239,17 @@ caught === 2 ? (
                   <>
                     <b className="text-emerald-300">Both lies caught.</b> Make sure the honest startup&apos;s calculator is filled, then open <b>✍ Term sheet</b>.
                   </>
+                ) : objections.some((o) => TOKEN[o.claim]?.company === tab) ? (
+                  <>
+                    <b className="text-emerald-300">Busted ⚡</b> This startup lied. {2 - caught} more lie{caught === 1 ? "" : "s"} hiding in the other tabs.
+                  </>
+                ) : failing(tab) ? (
+                  <>
+                    <b className="text-[#f3dc8a]">Your maths says ✗.</b> Does a slide claim say otherwise? Drag it onto your result → OBJECTION.
+                  </>
                 ) : (
                   <>
-                    <b className="text-[#f3dc8a]">Step 1/2 · 2 of the 6 slide numbers are lies.</b> Catch both, then invest in the honest startup.
+                    <b className="text-[#f3dc8a]">Step 1/2 · 2 of the 6 SLIDE claims are lies.</b> Check them against the RAW DATA, catch both, then invest in the honest startup.
                   </>
                 )
                 )}
@@ -251,6 +303,7 @@ caught === 2 ? (
           </div>
         )}
         <Reaction r={reaction} />
+        <Tutorial steps={TUTORIAL} title="Investment Committee · how to play" />
       </div>
     </DndProvider>
   );

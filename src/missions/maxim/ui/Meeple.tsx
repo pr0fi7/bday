@@ -56,7 +56,7 @@ export function Scoreboard({
           ♿{accessOk ? "✓" : "✗"}
         </span>
         <span data-testid="accepting-count" className={`whitespace-nowrap px-1.5 rounded font-black ${yes >= 3 ? "bg-[#4caf50] text-black" : "bg-black/40 text-[#f4ecd8]"}`}>
-          {yes}/4 YES
+          {yes}/4 YES<span className="hidden sm:inline font-normal opacity-70"> · need 3</span>
         </span>
       </div>
       <div className="grid grid-cols-4 gap-1.5 sm:gap-3 mt-1.5">

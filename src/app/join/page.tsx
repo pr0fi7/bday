@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useGame } from "@/lib/persistence/store";
 import { fetchSession } from "@/lib/session/client";
 import { normalizeSessionCode } from "@/lib/session/code";
+import { Pixel } from "@/components/pixel/Pixel";
 
 export default function Join() {
   const router = useRouter();
@@ -33,13 +34,18 @@ export default function Join() {
   };
 
   return (
-    <main className="min-h-screen bg-archive text-white flex items-center justify-center p-4">
+    <main className="min-h-screen bg-archive text-fg flex items-center justify-center p-4">
       <div className="classified-card w-full max-w-md p-6">
-        <div className="font-mono text-xs tracking-[0.3em] text-amber-300">SUSPECT CHECK-IN DESK</div>
-        <h1 className="text-2xl font-black mt-1">Enter party code</h1>
-        <p className="text-white/60 text-sm mt-1">Shown on the big screen. Please have your passport, your feelings and a charged phone ready.</p>
+        <div className="flex items-center gap-3">
+          <Pixel sprite="folder" scale={3} />
+          <div>
+            <div className="label text-stamp">Suspect check-in desk</div>
+            <h1 className="display-title text-3xl mt-1">Enter party code</h1>
+          </div>
+        </div>
+        <p className="text-muted text-sm mt-3">Shown on the big screen. Please have your passport, your feelings and a charged phone ready.</p>
         <input
-          className="mt-4 w-full text-center text-4xl font-mono tracking-[0.5em] uppercase bg-black/50 border border-white/20 rounded-lg p-3 outline-none focus:border-amber-300"
+          className="input mt-4 w-full text-center text-4xl font-display font-bold tracking-[0.4em] uppercase p-3"
           value={code}
           maxLength={8}
           onChange={(e) => {
@@ -51,12 +57,12 @@ export default function Join() {
           data-testid="join-code"
           autoFocus
         />
-        {err && <p className="text-red-300 text-sm mt-2">{err}</p>}
-        <button className="mt-4 w-full py-3 rounded-lg bg-amber-300 text-black font-black disabled:opacity-50" onClick={join} disabled={busy} data-testid="join-submit">
+        {err && <p className="text-stamp text-sm mt-2">{err}</p>}
+        <button className="btn btn-primary mt-4 w-full !py-3" onClick={join} disabled={busy} data-testid="join-submit">
           {busy ? "CHECKING DOCUMENTS…" : "JOIN THE INVESTIGATION"}
         </button>
         <button
-          className="mt-3 w-full py-2 rounded-lg border border-white/20 text-sm text-white/70"
+          className="btn btn-ghost mt-3 w-full !normal-case !tracking-normal !font-sans !font-normal !text-sm"
           onClick={() => {
             setSessionCode(null);
             router.push("/play");

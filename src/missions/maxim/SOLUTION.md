@@ -1,7 +1,9 @@
 # Maxim — The Council of Nine (ORGANIZER ONLY)
 
 ~5–7 min. Three steps: **Talk → Deal → Vote**. Live meeple meters (top) show each group's approval
-(white tick = 70 needed), the budget bar and the ♿ legal check.
+(white tick = 70 needed), the budget bar and the ♿ legal check. A "❔ How to play" tutorial (5 cards) opens on
+first BEGIN (never under ?e2e=1). The Deal tab shows a one-line "what to do now" banner (`deal-next`); the vote
+button pulses once ♿ ✓, budget ok and ≥ 3/4 YES.
 
 Win (re-checked by `validate.ts`): post-news cost ≤ €100k, Step-free access = **Ramp + lift** (law §7),
 no broken deal, the storm news acknowledged, every deal token used was unlocked by a recorded question,

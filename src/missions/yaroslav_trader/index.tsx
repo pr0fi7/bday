@@ -1,15 +1,21 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMission, useMissionState } from "@/lib/game-engine/missionContext";
+import { missionKey } from "@/lib/persistence/missionState";
+import { Tutorial } from "@/components/game/Tutorial";
 import {
   BARS,
   DATA_SOURCE,
   DATES,
   EVENTS,
   FEE_RATE,
+  FIN_RATE_ANNUAL,
+  FIN_RATE_DAILY,
   FLOOR_EQUITY,
   GOAL_EQUITY,
   LAST_DAY,
+  LEVERAGES,
+  MAINT_RATIO,
   MAX_PER_ASSET,
   MIN_ORDER,
   START_DAY,
@@ -18,13 +24,26 @@ import {
   SYMBOL_NAMES,
   type Sym,
 } from "./data";
-import { markEquity, precheck, simulate, unrealizedOf, type Fill, type OrderInput, type Side, type SimResult } from "./engine";
+import {
+  liqPrice,
+  marginLevel,
+  markEquity,
+  posLeverage,
+  precheck,
+  simulate,
+  unrealizedOf,
+  type Fill,
+  type OrderInput,
+  type Side,
+  type SimResult,
+} from "./engine";
 import { intradayPrice, partialBar, sessionClock } from "./intraday";
 import { pauseReason, type Breaking } from "./autopause";
 import { ATTEMPTS_FOR_RISK_DESK, MIN_SESSIONS_FOR_FAILED_RUN, type FailedRun, type RiskEvidence, type TradeEvidence } from "./validate";
-import { EquitySpark, PriceChart, TV } from "./Chart";
+import { EquitySpark, PriceChart, TV, type ChartLine } from "./Chart";
 import { RiskDesk } from "./RiskDesk";
 import { money, pct, signedMoney } from "./format";
+import type { Drawing, Tool } from "./drawings";
 
 type BottomTab = "positions" | "orders" | "history" | "news";
 
@@ -32,11 +51,15 @@ type BottomTab = "positions" | "orders" | "history" | "news";
 const CRASH_DAY = DATES.indexOf("2025-04-03");
 
 const SIZE_PRESETS = [1000, 2000, 4000];
+const SL_PRESETS = [3, 5, 8];
+const TP_PRESETS = [5, 10, 20];
 
 /** One replay session every 1.2 s at 1× (≈ 75 s for the whole tape). */
 const BASE_TICK_MS = 1200;
 const TEST_TICK_MS = 40;
 const SPEEDS = [1, 2, 4] as const;
+
+const num = (t: string) => Number(t.replace(/[$,\s]/g, ""));
 
 export default function Mission() {
   const api = useMission();
@@ -45,6 +68,13 @@ export default function Mission() {
   const [symbol, setSymbol] = useMissionState<Sym>("symbol", "AAPL");
   const [side, setSide] = useMissionState<Side>("side", "long");
   const [sizeText, setSizeText] = useMissionState<string>("size", "2000");
+  const [lev, setLev] = useMissionState<number>("lev", 1);
+  const [otype, setOtype] = useMissionState<"market" | "limit">("otype", "market");
+  const [limitText, setLimitText] = useState("");
+  const [slPct, setSlPct] = useMissionState<number | null>("slPct", null);
+  const [tpPct, setTpPct] = useMissionState<number | null>("tpPct", null);
+  const [drawings, setDrawings] = useMissionState<Partial<Record<Sym, Drawing[]>>>("drawings", {});
+  const [tool, setTool] = useState<Tool>("cursor");
   const [failedRuns, setFailedRuns] = useMissionState<FailedRun[]>("failedRuns", []);
   const [crashSeen, setCrashSeen] = useMissionState<boolean>("crashSeen", false);
   const [tab, setTab] = useMissionState<BottomTab>("tab", "positions");
@@ -53,8 +83,8 @@ export default function Mission() {
   const [floorWarned, setFloorWarned] = useMissionState<boolean>("floorWarned", false);
   const [ticketMsg, setTicketMsg] = useState<string | null>(null);
   const [submitMsg, setSubmitMsg] = useState<string | null>(null);
-  // Live replay: auto-plays (off in e2e so the solver stays deterministic).
-  const [playing, setPlaying] = useState<boolean>(!api.isTest);
+  // Live replay: auto-plays (off in e2e so the solver stays deterministic; waits for the briefing on first open).
+  const [playing, setPlaying] = useState<boolean>(false);
   const [breaking, setBreaking] = useState<Breaking | null>(null);
   const [anim, setAnim] = useState<{ t0: number; dur: number } | null>(null);
   const [frac, setFrac] = useState(1);
@@ -96,9 +126,29 @@ export default function Mission() {
   const stepRef = useRef(stepOnce);
   stepRef.current = stepOnce;
 
+  // Auto-start the tape once the first-open briefing is dismissed (never in e2e).
   useEffect(() => {
-    if (api.isTest) setPlaying(false);
-  }, [api.isTest]);
+    if (api.isTest) return;
+    const k = missionKey(api.id, "__tutorial_seen");
+    const seen = () => {
+      try {
+        return localStorage.getItem(k) === "true";
+      } catch {
+        return true;
+      }
+    };
+    if (seen()) {
+      setPlaying(true);
+      return;
+    }
+    const id = setInterval(() => {
+      if (seen()) {
+        clearInterval(id);
+        setPlaying(true);
+      }
+    }, 400);
+    return () => clearInterval(id);
+  }, [api.isTest, api.id]);
 
   // The market clock.
   useEffect(() => {
@@ -142,6 +192,7 @@ export default function Mission() {
     if (!running) return;
     latest.current.halt = false;
     setBreaking(null);
+    setTool("cursor");
     setPlaying(true);
   };
   const pause = () => setPlaying(false);
@@ -157,6 +208,11 @@ export default function Mission() {
         break;
       }
     }
+  };
+  /** picking a drawing tool pauses the tape so the chart holds still */
+  const pickTool = (t: Tool) => {
+    if (t !== "cursor") setPlaying(false);
+    setTool(t);
   };
   const attempt = failedRuns.length + 1;
   const rdUnlockedByAttempts = failedRuns.length >= ATTEMPTS_FOR_RISK_DESK;
@@ -186,11 +242,47 @@ export default function Mission() {
   const shownBreaking = breaking && !animating ? breaking : null;
   const freshNews = animating || shownBreaking?.kind === "news" ? undefined : EVENTS.find((e) => e.date === DATES[today]);
 
-  const notional = Number(sizeText.replace(/[$,\s]/g, ""));
-  /** last REAL close (yesterday's while today's session is still forming) — used for the share estimate */
+  const usedMargin = sim.usedMargin;
+  const freeMargin = equity - usedMargin;
+  const marginUse = equity > 0 ? usedMargin / equity : 1;
+
+  // ---------- order ticket ----------
+  const margin = num(sizeText);
+  const L = (LEVERAGES as readonly number[]).includes(lev) ? lev : 1;
+  const notional = Number.isFinite(margin) ? margin * L : NaN;
+  /** last REAL close (yesterday's while today's session is still forming) — used for estimates */
   const lastRealClose = animating ? BARS[symbol][today - 1].close : BARS[symbol][today].close;
-  const draft: OrderInput = { placedDay: today, symbol, action: "open", side, notional };
-  const draftErr = sizeText.trim() === "" || !Number.isFinite(notional) ? "enter a dollar size" : precheck(sim, pending, draft);
+  const limitPrice = num(limitText);
+  const refPrice = otype === "limit" && Number.isFinite(limitPrice) && limitPrice > 0 ? limitPrice : lastRealClose;
+  const draft: OrderInput = {
+    placedDay: today,
+    symbol,
+    action: "open",
+    side,
+    notional,
+    leverage: L,
+    ...(otype === "limit" ? { type: "limit" as const, limitPrice } : {}),
+    ...(slPct !== null ? { slPct } : {}),
+    ...(tpPct !== null ? { tpPct } : {}),
+  };
+  const draftErr =
+    sizeText.trim() === "" || !Number.isFinite(margin) || margin <= 0
+      ? "enter the margin you commit (USD)"
+      : otype === "limit" && !(limitPrice > 0)
+        ? "enter a limit price"
+        : precheck(sim, orders, draft);
+  const estLiq = refPrice * (side === "long" ? 1 - (1 - MAINT_RATIO) / L : 1 + (1 - MAINT_RATIO) / L);
+  const estSl = slPct !== null ? refPrice * (side === "long" ? 1 - slPct / 100 : 1 + slPct / 100) : null;
+  const estTp = tpPct !== null ? refPrice * (side === "long" ? 1 + tpPct / 100 : 1 - tpPct / 100) : null;
+  const slBeyondLiq = estSl !== null && (side === "long" ? estSl <= estLiq : estSl >= estLiq);
+
+  // stale "Queued …" messages would hide why the ticket is disabled later on
+  useEffect(() => setTicketMsg(null), [today]);
+  // the limit field starts at the last close of the selected symbol
+  useEffect(() => {
+    setLimitText(BARS[symbol][today].close.toFixed(2));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, otype]);
 
   const place = () => {
     if (draftErr) {
@@ -198,32 +290,44 @@ export default function Mission() {
       return;
     }
     setOrders([...orders, draft]);
-    setTicketMsg(`Queued ${side.toUpperCase()} ${symbol} ${money(notional, 0)} — fills at the next open.`);
+    setTicketMsg(
+      `Queued ${side.toUpperCase()} ${symbol} ${money(notional, 0)} @ ${L}× — ${otype === "limit" ? `limit ${limitPrice.toFixed(2)}, works until filled or cancelled` : "fills at the next open"}.`,
+    );
     setTab("orders");
   };
 
-  const closePos = (s: Sym) => {
-    const o: OrderInput = { placedDay: today, symbol: s, action: "close" };
-    const err = precheck(sim, pending, o);
+  const pushOrder = (o: OrderInput, okMsg: string) => {
+    const err = precheck(sim, orders, o);
     if (err) {
       setTicketMsg(err);
-      return;
+      return false;
     }
     setOrders([...orders, o]);
-    setTicketMsg(`Queued CLOSE ${s} — fills at the next open.`);
+    setTicketMsg(okMsg);
+    return true;
+  };
+  const closePos = (s: Sym) => pushOrder({ placedDay: today, symbol: s, action: "close" }, `Queued CLOSE ${s} — fills at the next open.`);
+
+  /** remove an order entered today; or send a cancel for a limit order entered earlier */
+  const cancelIdx = (k: number) => {
+    const o = orders[k];
+    if (!o) return;
+    if (o.placedDay === today) {
+      setOrders(
+        orders
+          .filter((_, i) => i !== k)
+          .map((x) => (x.action === "cancel" && x.ref !== undefined && x.ref > k ? { ...x, ref: x.ref - 1 } : x)),
+      );
+    } else pushOrder({ placedDay: today, symbol: o.symbol, action: "cancel", ref: k }, `Cancel sent for the ${o.symbol} limit.`);
   };
 
-  const cancel = (idx: number) => {
-    const k = orders.indexOf(pending[idx]);
-    if (k >= 0) setOrders(orders.filter((_, i) => i !== k));
-  };
-
-  // stale "Queued …" messages would hide why the ticket is disabled later on
-  useEffect(() => setTicketMsg(null), [today]);
   const filledNow = newFills.some((f) => f.status === "filled");
+  const working = sim.working;
+  const todayQueue = orders.map((o, idx) => ({ o, idx })).filter(({ o }) => o.placedDay === today && !(o.action === "open" && o.type === "limit") && o.action !== "cancel");
+  const nOrders = working.length + todayQueue.length;
   useEffect(() => {
-    if (filledNow && !animating && tab === "orders" && pending.length === 0) setTab("positions");
-  }, [filledNow, animating, tab, pending.length, setTab]);
+    if (filledNow && !animating && tab === "orders" && nOrders === 0) setTab("positions");
+  }, [filledNow, animating, tab, nOrders, setTab]);
 
   const runEnd = sim.endDay ?? today;
   const canAbandon = running && today - START_DAY >= MIN_SESSIONS_FOR_FAILED_RUN;
@@ -258,150 +362,197 @@ export default function Mission() {
   const progress = Math.max(0, Math.min(1, (equity - FLOOR_EQUITY) / (GOAL_EQUITY - FLOOR_EQUITY)));
   const tape = (today - START_DAY) / (LAST_DAY - START_DAY);
 
+  const pos = sim.positions[symbol];
+  const chartLines: ChartLine[] = [];
+  if (pos) {
+    chartLines.push({ price: pos.avgPrice, color: pos.side === "long" ? TV.up : TV.down, title: `${pos.side.toUpperCase()} ${posLeverage(pos).toFixed(0)}×`, dashed: true });
+    chartLines.push({ price: liqPrice(pos), color: "#ff00aa", title: "LIQ" });
+    if (pos.sl !== undefined) chartLines.push({ price: pos.sl, color: TV.down, title: "SL", dashed: true });
+    if (pos.tp !== undefined) chartLines.push({ price: pos.tp, color: TV.up, title: "TP", dashed: true });
+  }
+  for (const w of working) if (w.order.symbol === symbol) chartLines.push({ price: w.order.limitPrice!, color: "#90a4ff", title: `${w.order.side === "long" ? "BUY" : "SELL"} LMT`, dashed: true });
+
+  // bracket editor for the held position
+  const [bkSl, setBkSl] = useState("");
+  const [bkTp, setBkTp] = useState("");
+  const posKey = pos ? `${symbol}:${pos.sl ?? ""}:${pos.tp ?? ""}:${pos.openedDay}` : "";
+  useEffect(() => {
+    const p = sim.positions[symbol];
+    setBkSl(p?.sl !== undefined ? p.sl.toFixed(2) : "");
+    setBkTp(p?.tp !== undefined ? p.tp.toFixed(2) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posKey]);
+  const updateBracket = () => {
+    const sl = bkSl.trim() === "" ? null : num(bkSl);
+    const tp = bkTp.trim() === "" ? null : num(bkTp);
+    if ((sl !== null && !(sl > 0)) || (tp !== null && !(tp > 0))) {
+      setTicketMsg("brackets must be prices (leave empty to remove)");
+      return;
+    }
+    pushOrder({ placedDay: today, symbol, action: "bracket", sl, tp }, `Brackets for ${symbol} updated from the next open.`);
+  };
+
   return (
     <div className="min-h-[calc(100dvh-48px)] flex flex-col text-[13px]" style={{ background: TV.bg, color: TV.text }} data-testid="trader-terminal" data-playing={playing ? "true" : "false"}>
+      <Tutorial
+        title="Trading desk briefing"
+        steps={[
+          { icon: "📈", title: "Real 2025 tape", body: `Real daily prices, replayed live. Turn ${money(START_EQUITY, 0)} into ${money(GOAL_EQUITY, 0)} at any close. Under ${money(FLOOR_EQUITY, 0)} = desk shut down.` },
+          { icon: "⚖️", title: "Leverage", body: `Up to 5× per position, max ${money(MAX_PER_ASSET, 0)} margin per stock. Lose half your margin and the broker liquidates you — at the open if the price gaps through.` },
+          { icon: "🎯", title: "Pro tools", body: "Limit orders, stop-loss / take-profit brackets, and drawing tools (trend line, level, Fibonacci) on the chart. Drawing pauses the tape." },
+          { icon: "⏸", title: "Read the news", body: "The tape pauses on big headlines. Orders always fill at the NEXT open — no peeking." },
+        ]}
+      />
       {/* Top bar: date + live replay controls (sticky under the shell header so ❚❚ / Resume stay reachable on phones) */}
       <div className="sticky top-[45px] z-20">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2 sm:px-3 py-2 border-b" style={{ borderColor: TV.border, background: TV.panel }}>
-        <div className="font-mono text-[10px] tracking-widest" style={{ color: TV.amber }}>
-          ATTEMPT {attempt}
-        </div>
-        <div className="font-mono font-bold text-base" data-testid="replay-date">
-          {DATES[today]}
-        </div>
-        <div className="font-mono text-[11px] flex items-center gap-1" style={{ color: animating ? TV.up : TV.dim }} data-testid="market-clock">
-          {animating ? (
-            <>
-              <span className="inline-block w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: TV.up }} />
-              LIVE {sessionClock(frac)} ET <span style={{ color: TV.dim }}>(sim)</span>
-            </>
-          ) : running ? (
-            `closed · ${today - START_DAY}/${LAST_DAY - START_DAY}`
-          ) : (
-            "tape stopped"
-          )}
-        </div>
-        <div className="font-mono text-[11px] tabular-nums" data-testid="equity-chip">
-          <b style={{ color: equity >= START_EQUITY ? TV.up : TV.down }}>{money(equity, 0)}</b>
-          <span style={{ color: TV.dim }}> / goal {money(GOAL_EQUITY, 0)}</span>
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <button
-            className="min-w-[44px] h-9 px-3 rounded font-bold text-white disabled:opacity-40"
-            style={{ background: playing ? TV.border : TV.blue }}
-            disabled={!running}
-            onClick={playing ? pause : play}
-            data-testid="play-toggle"
-            aria-label={playing ? "Pause replay" : "Play replay"}
-          >
-            {playing ? "❚❚" : "▶"}
-          </button>
-          <div className="flex rounded border overflow-hidden" style={{ borderColor: TV.border }}>
-            {SPEEDS.map((sp) => (
-              <button
-                key={sp}
-                className="h-9 px-2 font-mono text-xs"
-                style={{ background: speed === sp ? TV.blue : "transparent", color: speed === sp ? "#fff" : TV.dim }}
-                onClick={() => setSpeed(sp)}
-                data-testid={`speed-${sp}`}
-              >
-                {sp}×
-              </button>
-            ))}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2 sm:px-3 py-2 border-b" style={{ borderColor: TV.border, background: TV.panel }}>
+          <div className="font-mono text-[10px] tracking-widest" style={{ color: TV.amber }}>
+            ATTEMPT {attempt}
           </div>
-          <button
-            className="h-9 px-2 rounded border font-mono disabled:opacity-40"
-            style={{ borderColor: TV.border }}
-            disabled={!running}
-            onClick={() => step(1)}
-            data-testid="advance-day"
-            title="Step one session (pauses the replay)"
-          >
-            ⏭
-          </button>
-          <button
-            className="h-9 px-2 rounded border font-mono text-xs disabled:opacity-40"
-            style={{ borderColor: TV.border }}
-            disabled={!running}
-            onClick={() => step(5)}
-            data-testid="advance-week"
-            title="Jump 5 sessions (stops at news or if the run ends)"
-          >
-            +5
-          </button>
-          <button
-            className="h-9 px-2 rounded border font-mono text-xs disabled:opacity-40"
-            style={{ borderColor: TV.amber, color: TV.amber }}
-            disabled={sim.status === "won"}
-            onClick={newAttempt}
-            data-testid="restart-run"
-            title={canAbandon ? "Restart — counts as a failed attempt" : "Restart the replay"}
-          >
-            ↺
-          </button>
-        </div>
-      </div>
-      <div className="h-0.5" style={{ background: TV.bg }}>
-        <div className="h-full transition-[width] duration-300" style={{ width: `${tape * 100}%`, background: TV.blue }} />
-      </div>
-
-      {!shownBreaking && orders.length === 0 && running && (
-        <div className="px-2 sm:px-3 py-1.5 border-b font-mono text-[11px] leading-snug" style={{ borderColor: TV.border, background: "#16203a" }} data-testid="objective">
-          <b style={{ color: TV.amber }}>GOAL</b> turn {money(START_EQUITY, 0)} into <b style={{ color: TV.up }}>{money(GOAL_EQUITY, 0)}</b> at any close · under{" "}
-          <b style={{ color: TV.down }}>{money(FLOOR_EQUITY, 0)}</b> = bust. Tap a stock → LONG/SHORT → size → place (fills next open). ❚❚ to think.
-        </div>
-      )}
-
-      {shownBreaking && (
-        <div
-          className="flex items-center gap-2 px-2 sm:px-3 py-2 border-b"
-          style={{
-            borderColor: TV.border,
-            background: shownBreaking.kind === "won" ? "rgba(38,166,154,0.18)" : shownBreaking.kind === "news" ? "#3a1114" : "rgba(247,166,0,0.15)",
-          }}
-          data-testid="breaking-banner"
-          data-kind={shownBreaking.kind}
-        >
-          <span
-            className="shrink-0 px-1.5 py-0.5 rounded font-black text-[11px] tracking-widest animate-pulse"
-            style={{ background: shownBreaking.kind === "won" ? TV.up : shownBreaking.kind === "floor" ? TV.amber : TV.down, color: "#000" }}
-          >
-            {shownBreaking.kind === "news" ? "BREAKING" : shownBreaking.kind === "floor" ? "RISK" : shownBreaking.kind === "won" ? "GOAL" : "HALT"}
-          </span>
-          <span className="flex-1 min-w-0 font-mono text-xs leading-snug" style={{ color: TV.text }}>
-            {shownBreaking.text}
-          </span>
-          {running && (
-            <button className="shrink-0 h-8 px-3 rounded font-bold text-white text-xs" style={{ background: TV.blue }} onClick={play} data-testid="resume">
-              ▶ Resume
+          <div className="font-mono font-bold text-base" data-testid="replay-date">
+            {DATES[today]}
+          </div>
+          <div className="font-mono text-[11px] flex items-center gap-1" style={{ color: animating ? TV.up : TV.dim }} data-testid="market-clock">
+            {animating ? (
+              <>
+                <span className="inline-block w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: TV.up }} />
+                LIVE {sessionClock(frac)} ET <span style={{ color: TV.dim }}>(sim)</span>
+              </>
+            ) : running ? (
+              `closed · ${today - START_DAY}/${LAST_DAY - START_DAY}`
+            ) : (
+              "tape stopped"
+            )}
+          </div>
+          <div className="font-mono text-[11px] tabular-nums" data-testid="equity-chip">
+            <b style={{ color: equity >= START_EQUITY ? TV.up : TV.down }}>{money(equity, 0)}</b>
+            <span style={{ color: TV.dim }}> / goal {money(GOAL_EQUITY, 0)}</span>
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              className="min-w-[44px] h-9 px-3 rounded font-bold text-white disabled:opacity-40"
+              style={{ background: playing ? TV.border : TV.blue }}
+              disabled={!running}
+              onClick={playing ? pause : play}
+              data-testid="play-toggle"
+              aria-label={playing ? "Pause replay" : "Play replay"}
+            >
+              {playing ? "❚❚" : "▶"}
             </button>
-          )}
+            <div className="flex rounded border overflow-hidden" style={{ borderColor: TV.border }}>
+              {SPEEDS.map((sp) => (
+                <button
+                  key={sp}
+                  className="h-9 px-2 font-mono text-xs"
+                  style={{ background: speed === sp ? TV.blue : "transparent", color: speed === sp ? "#fff" : TV.dim }}
+                  onClick={() => setSpeed(sp)}
+                  data-testid={`speed-${sp}`}
+                >
+                  {sp}×
+                </button>
+              ))}
+            </div>
+            <button
+              className="h-9 px-2 rounded border font-mono disabled:opacity-40"
+              style={{ borderColor: TV.border }}
+              disabled={!running}
+              onClick={() => step(1)}
+              data-testid="advance-day"
+              title="Step one session (pauses the replay)"
+            >
+              ⏭
+            </button>
+            <button
+              className="h-9 px-2 rounded border font-mono text-xs disabled:opacity-40"
+              style={{ borderColor: TV.border }}
+              disabled={!running}
+              onClick={() => step(5)}
+              data-testid="advance-week"
+              title="Jump 5 sessions (stops at news or if the run ends)"
+            >
+              +5
+            </button>
+            <button
+              className="h-9 px-2 rounded border font-mono text-xs disabled:opacity-40"
+              style={{ borderColor: TV.amber, color: TV.amber }}
+              disabled={sim.status === "won"}
+              onClick={newAttempt}
+              data-testid="restart-run"
+              title={canAbandon ? "Restart — counts as a failed attempt" : "Restart the replay"}
+            >
+              ↺
+            </button>
+          </div>
         </div>
-      )}
+        <div className="h-0.5" style={{ background: TV.bg }}>
+          <div className="h-full transition-[width] duration-300" style={{ width: `${tape * 100}%`, background: TV.blue }} />
+        </div>
+
+        {!shownBreaking && orders.length === 0 && running && (
+          <div className="px-2 sm:px-3 py-1.5 border-b font-mono text-[11px] leading-snug" style={{ borderColor: TV.border, background: "#16203a" }} data-testid="objective">
+            <b style={{ color: TV.amber }}>GOAL</b> turn {money(START_EQUITY, 0)} into <b style={{ color: TV.up }}>{money(GOAL_EQUITY, 0)}</b> at any close · under{" "}
+            <b style={{ color: TV.down }}>{money(FLOOR_EQUITY, 0)}</b> = bust. 1× alone can&apos;t get there — pick your leverage, and your moment. ❚❚ to think.
+          </div>
+        )}
+
+        {shownBreaking && (
+          <div
+            className="flex items-center gap-2 px-2 sm:px-3 py-2 border-b"
+            style={{
+              borderColor: TV.border,
+              background:
+                shownBreaking.kind === "won" ? "rgba(38,166,154,0.18)" : shownBreaking.kind === "news" || shownBreaking.kind === "liq" ? "#3a1114" : "rgba(247,166,0,0.15)",
+            }}
+            data-testid="breaking-banner"
+            data-kind={shownBreaking.kind}
+          >
+            <span
+              className="shrink-0 px-1.5 py-0.5 rounded font-black text-[11px] tracking-widest animate-pulse"
+              style={{
+                background: shownBreaking.kind === "won" ? TV.up : shownBreaking.kind === "floor" ? TV.amber : shownBreaking.kind === "liq" ? "#ff00aa" : TV.down,
+                color: "#000",
+              }}
+            >
+              {{ news: "BREAKING", floor: "RISK", liq: "MARGIN", won: "GOAL", bust: "HALT", expired: "HALT" }[shownBreaking.kind]}
+            </span>
+            <span className="flex-1 min-w-0 font-mono text-xs leading-snug" style={{ color: TV.text }}>
+              {shownBreaking.text}
+            </span>
+            {running && (
+              <button className="shrink-0 h-8 px-3 rounded font-bold text-white text-xs" style={{ background: TV.blue }} onClick={play} data-testid="resume">
+                ▶ Resume
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Ticker strip */}
-      <div className="flex overflow-x-auto border-b" style={{ borderColor: TV.border }}>
+      {/* Watchlist */}
+      <div className="flex overflow-x-auto border-b" style={{ borderColor: TV.border }} data-testid="watchlist">
         {SYMBOLS.map((s) => {
           const last = px(s);
           const c = last / BARS[s][today - 1].close - 1;
           const active = s === symbol;
-          const pos = sim.positions[s];
+          const p = sim.positions[s];
+          const closes = BARS[s].slice(Math.max(0, today - 20), today).map((b) => b.close);
+          closes.push(last);
           return (
             <button
               key={s}
               onClick={() => setSymbol(s)}
-              className="flex-1 min-w-[84px] px-2 py-1.5 text-left border-b-2 font-mono"
+              className="flex-1 min-w-[92px] px-2 py-1.5 text-left border-b-2 font-mono"
               style={{ borderColor: active ? TV.blue : "transparent", background: active ? "#1c2333" : "transparent" }}
               data-testid={`ticker-${s}`}
             >
               <div className="flex items-center gap-1 font-bold text-xs">
                 {s}
-                {pos && (
-                  <span className="text-[9px] px-1 rounded" style={{ background: pos.side === "long" ? TV.up : TV.down, color: "#000" }}>
-                    {pos.side === "long" ? "L" : "S"}
+                {p && (
+                  <span className="text-[9px] px-1 rounded" style={{ background: p.side === "long" ? TV.up : TV.down, color: "#000" }}>
+                    {p.side === "long" ? "L" : "S"}
+                    {posLeverage(p).toFixed(0)}×
                   </span>
                 )}
+                <MiniSpark values={closes} />
               </div>
               <div className="text-[11px] tabular-nums">
                 {last.toFixed(2)} <span style={{ color: c >= 0 ? TV.up : TV.down }}>{pct(c, 2)}</span>
@@ -420,7 +571,7 @@ export default function Mission() {
             </div>
           )}
           {newFills.map((f, i) => (
-            <div key={i} style={{ color: f.status === "filled" ? TV.text : TV.down }}>
+            <div key={i} style={{ color: f.status !== "filled" || f.kind === "liquidation" ? TV.down : TV.text }}>
               {fillLine(f)}
             </div>
           ))}
@@ -445,16 +596,20 @@ export default function Mission() {
             </span>
             <span className="w-full text-[10px]" style={{ color: TV.dim }} data-testid="data-honesty">
               {animating ? <b style={{ color: TV.amber }}>forming · </b> : null}
-              daily OHLC real (Yahoo Finance) · intraday wiggle is a simulated animation — fills use the real next open
+              daily OHLC real (Yahoo Finance) · intraday wiggle is a simulated animation — fills, stops &amp; liquidations use the real bars
             </span>
           </div>
-          <div className="order-1 relative h-[260px] sm:h-[380px] lg:h-auto lg:flex-1 lg:min-h-[360px]">
+          <div className="order-1 relative h-[280px] sm:h-[380px] lg:h-auto lg:flex-1 lg:min-h-[360px]">
             <PriceChart
               symbol={symbol}
               day={today}
               fills={sim.fills}
-              position={sim.positions[symbol]}
+              lines={chartLines}
               live={animating ? { ...bar, frac } : null}
+              drawings={drawings[symbol] ?? []}
+              onDrawingsChange={(d) => setDrawings({ ...drawings, [symbol]: d })}
+              tool={tool}
+              onToolChange={pickTool}
             />
           </div>
 
@@ -464,7 +619,7 @@ export default function Mission() {
               {(
                 [
                   ["positions", `Positions (${Object.keys(sim.positions).length})`],
-                  ["orders", `Pending (${pending.length})`],
+                  ["orders", `Orders (${nOrders})`],
                   ["history", `History (${sim.fills.length})`],
                   ["news", `News (${visibleNews.length})`],
                 ] as [BottomTab, string][]
@@ -480,34 +635,55 @@ export default function Mission() {
                 </button>
               ))}
             </div>
-            <div className="max-h-[260px] overflow-y-auto p-2 font-mono text-xs tabular-nums">
-              {tab === "positions" && <Positions sim={sim} px={px} onClose={closePos} canTrade={running} pending={pending} />}
+            <div className="max-h-[280px] overflow-auto p-2 font-mono text-xs tabular-nums">
+              {tab === "positions" && <Positions sim={sim} px={px} onClose={closePos} onPick={setSymbol} canTrade={running} pending={pending} />}
               {tab === "orders" &&
-                (pending.length === 0 ? (
-                  <Empty text="No pending orders. Orders placed now fill at the next session's open." />
+                (nOrders === 0 ? (
+                  <Empty text="No working orders. Market orders fill at the next open; limit orders work until filled or cancelled." />
                 ) : (
-                  pending.map((o, i) => (
-                    <div key={i} className="flex items-center justify-between gap-2 py-1 border-b" style={{ borderColor: TV.border }} data-testid="pending-order">
-                      <span>
-                        {o.action === "close" ? (
-                          <b style={{ color: TV.amber }}>CLOSE</b>
-                        ) : (
-                          <b style={{ color: o.side === "long" ? TV.up : TV.down }}>{o.side!.toUpperCase()}</b>
-                        )}{" "}
-                        {o.symbol} {o.action === "open" ? money(o.notional!, 0) : "all"} · @ next open
-                      </span>
-                      <button className="min-h-[36px] px-3 rounded border" style={{ borderColor: TV.border }} onClick={() => cancel(i)} data-testid={`cancel-order-${i}`}>
-                        cancel
-                      </button>
-                    </div>
-                  ))
+                  <>
+                    {todayQueue.map(({ o, idx }) => (
+                      <div key={`q${idx}`} className="flex items-center justify-between gap-2 py-1 border-b" style={{ borderColor: TV.border }} data-testid="pending-order">
+                        <span>
+                          {o.action === "close" ? (
+                            <b style={{ color: TV.amber }}>CLOSE</b>
+                          ) : o.action === "bracket" ? (
+                            <b style={{ color: TV.blue }}>SL/TP</b>
+                          ) : (
+                            <b style={{ color: o.side === "long" ? TV.up : TV.down }}>{o.side!.toUpperCase()}</b>
+                          )}{" "}
+                          {o.symbol}{" "}
+                          {o.action === "open"
+                            ? `${money(o.notional!, 0)} · ${o.leverage ?? 1}×${bracketText(o)}`
+                            : o.action === "bracket"
+                              ? `SL ${o.sl ?? "—"} TP ${o.tp ?? "—"}`
+                              : "all"}{" "}
+                          · @ next open
+                        </span>
+                        <button className="min-h-[36px] px-3 rounded border" style={{ borderColor: TV.border }} onClick={() => cancelIdx(idx)} data-testid={`cancel-order-${idx}`}>
+                          cancel
+                        </button>
+                      </div>
+                    ))}
+                    {working.map(({ idx, order: o }) => (
+                      <div key={`w${idx}`} className="flex items-center justify-between gap-2 py-1 border-b" style={{ borderColor: TV.border }} data-testid="working-limit">
+                        <span>
+                          <b style={{ color: o.side === "long" ? TV.up : TV.down }}>{o.side === "long" ? "BUY" : "SELL"} LMT</b> {o.symbol} {o.limitPrice!.toFixed(2)} ·{" "}
+                          {money(o.notional!, 0)} · {o.leverage ?? 1}×{bracketText(o)} · GTC
+                        </span>
+                        <button className="min-h-[36px] px-3 rounded border" style={{ borderColor: TV.border }} onClick={() => cancelIdx(idx)} data-testid={`cancel-order-${idx}`}>
+                          cancel
+                        </button>
+                      </div>
+                    ))}
+                  </>
                 ))}
               {tab === "history" &&
                 (sim.fills.length === 0 ? (
                   <Empty text="No executions yet." />
                 ) : (
                   [...sim.fills].reverse().map((f, i) => (
-                    <div key={i} className="py-1 border-b" style={{ borderColor: TV.border, color: f.status === "filled" ? TV.text : TV.down }}>
+                    <div key={i} className="py-1 border-b" style={{ borderColor: TV.border, color: f.status !== "filled" || f.kind === "liquidation" ? TV.down : TV.text }}>
                       {fillLine(f)}
                     </div>
                   ))
@@ -527,7 +703,7 @@ export default function Mission() {
         </div>
 
         {/* Side panel: account + ticket */}
-        <aside className="order-2 lg:w-[340px] shrink-0 lg:border-l flex flex-col gap-3 p-3" style={{ borderColor: TV.border, background: TV.panel }}>
+        <aside className="order-2 lg:w-[350px] shrink-0 lg:border-l flex flex-col gap-3 p-3" style={{ borderColor: TV.border, background: TV.panel }}>
           <section className="order-2 lg:order-none" data-testid="account">
             <div className="flex items-baseline justify-between">
               <span className="text-[10px] tracking-widest font-mono" style={{ color: TV.dim }}>
@@ -544,13 +720,29 @@ export default function Mission() {
               <div className="h-full" style={{ width: `${progress * 100}%`, background: `linear-gradient(90deg, ${TV.down}, ${TV.amber}, ${TV.up})` }} />
             </div>
             <EquitySpark curve={curve} floor={FLOOR_EQUITY} goal={GOAL_EQUITY} />
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-xs tabular-nums">
-              <Stat k="Cash" v={money(sim.cash)} />
-              <Stat k="Gross exp." v={money(gross, 0)} />
+            <div className="mt-1 font-mono text-[10px] flex justify-between" style={{ color: TV.dim }}>
+              <span>MARGIN USED</span>
+              <span data-testid="margin-use">{(marginUse * 100).toFixed(0)}% of equity</span>
+            </div>
+            <div className="h-2 rounded overflow-hidden" style={{ background: TV.bg }} data-testid="margin-bar">
+              <div
+                className="h-full transition-[width] duration-300"
+                style={{ width: `${Math.min(1, marginUse) * 100}%`, background: marginUse > 0.8 ? TV.down : marginUse > 0.5 ? TV.amber : TV.blue }}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-1.5 font-mono text-xs tabular-nums">
+              <Stat k="Balance" v={money(sim.cash)} />
               <Stat k="Unrealized" v={signedMoney(unrealized)} color={unrealized >= 0 ? TV.up : TV.down} />
+              <Stat k="Used margin" v={money(usedMargin, 0)} testid="used-margin" />
+              <Stat k="Free margin" v={money(freeMargin, 0)} color={freeMargin < 0 ? TV.down : undefined} />
+              <Stat k="Buying power" v={money(Math.max(0, freeMargin) * 5, 0)} testid="buying-power" />
+              <Stat k="Margin lvl" v={usedMargin > 0 ? `${((equity / usedMargin) * 100).toFixed(0)}%` : "—"} testid="margin-level" />
+              <Stat k="Gross exp." v={money(gross, 0)} />
               <Stat k="Realized" v={signedMoney(sim.realized)} color={sim.realized >= 0 ? TV.up : TV.down} />
-              <Stat k="Fees paid" v={money(sim.fees)} />
+              <Stat k="Fees" v={money(sim.fees)} />
+              <Stat k="Financing" v={money(sim.financing)} testid="financing" />
               <Stat k="Max DD" v={`${(sim.maxDrawdown * 100).toFixed(2)}%`} color={sim.maxDrawdown > 0.1 ? TV.down : undefined} testid="max-dd" />
+              <Stat k="Liquidations" v={String(sim.liquidations)} color={sim.liquidations ? TV.down : undefined} />
             </div>
           </section>
 
@@ -572,7 +764,10 @@ export default function Mission() {
               <div className="font-bold" style={{ color: TV.down }}>
                 {sim.status === "bust" ? `STOPPED OUT — equity under ${money(FLOOR_EQUITY, 0)} on ${DATES[runEnd]}` : `Replay ended at ${money(sim.equity)} — goal not reached`}
               </div>
-              <p className="text-xs mt-1">Risk manager&apos;s verdict: reset, reflect, retry. Every failed attempt is logged.</p>
+              <p className="text-xs mt-1">
+                {sim.liquidations ? `${sim.liquidations} liquidation${sim.liquidations > 1 ? "s" : ""} — leverage cuts both ways. ` : ""}Risk manager&apos;s verdict: reset, reflect,
+                retry. Every failed attempt is logged.
+              </p>
               <button className="mt-2 w-full py-2 rounded font-bold text-white" style={{ background: TV.blue }} onClick={newAttempt} data-testid="new-attempt">
                 Start attempt {attempt + 1}
               </button>
@@ -584,7 +779,8 @@ export default function Mission() {
               <div className="flex items-center justify-between">
                 <span className="font-bold">Order ticket · {symbol}</span>
                 <span className="font-mono text-[10px]" style={{ color: TV.dim }}>
-                  {playing || animating ? "market live · " : ""}fills at next open
+                  {playing || animating ? "market live · " : ""}
+                  {otype === "limit" ? "GTC limit" : "fills at next open"}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 mt-2">
@@ -604,36 +800,88 @@ export default function Mission() {
                   </button>
                 ))}
               </div>
+              <div className="flex items-center gap-2 mt-2">
+                <Seg
+                  options={[
+                    ["market", "Market"],
+                    ["limit", "Limit"],
+                  ]}
+                  value={otype}
+                  onChange={(v) => setOtype(v as "market" | "limit")}
+                  testid="type"
+                />
+                {otype === "limit" && (
+                  <input
+                    inputMode="decimal"
+                    className="flex-1 min-w-0 px-2 py-1.5 rounded font-mono outline-none border"
+                    style={{ background: TV.panel, borderColor: TV.border, color: TV.text }}
+                    value={limitText}
+                    onChange={(e) => setLimitText(e.target.value)}
+                    aria-label="Limit price"
+                    data-testid="limit-price"
+                  />
+                )}
+              </div>
               <label className="block mt-2 text-[11px] font-mono" style={{ color: TV.dim }}>
-                Size (USD notional, {money(MIN_ORDER, 0)}–{money(MAX_PER_ASSET, 0)} per asset)
+                Margin (your money, {money(MIN_ORDER, 0)}–{money(MAX_PER_ASSET, 0)} per stock)
               </label>
-              <input
-                inputMode="decimal"
-                className="w-full mt-1 px-2 py-2 rounded font-mono text-base outline-none border"
-                style={{ background: TV.panel, borderColor: TV.border, color: TV.text }}
-                value={sizeText}
-                onChange={(e) => {
-                  setSizeText(e.target.value);
-                  setTicketMsg(null);
-                }}
-                data-testid="order-size"
-              />
               <div className="flex gap-1 mt-1">
+                <input
+                  inputMode="decimal"
+                  className="w-24 px-2 py-2 rounded font-mono text-base outline-none border"
+                  style={{ background: TV.panel, borderColor: TV.border, color: TV.text }}
+                  value={sizeText}
+                  onChange={(e) => {
+                    setSizeText(e.target.value);
+                    setTicketMsg(null);
+                  }}
+                  data-testid="order-size"
+                />
                 {SIZE_PRESETS.map((p) => (
                   <button
                     key={p}
                     className="flex-1 min-h-[36px] rounded border font-mono text-xs"
-                    style={{ borderColor: TV.border }}
+                    style={{ borderColor: TV.border, background: margin === p ? "#1c2333" : "transparent" }}
                     onClick={() => setSizeText(String(p))}
                     data-testid={`size-${p}`}
                   >
-                    {money(p, 0)}
+                    {money(p / 1000, 0)}k
                   </button>
                 ))}
               </div>
-              <div className="mt-2 font-mono text-[11px]" style={{ color: TV.dim }}>
-                ≈ {Number.isFinite(notional) && notional > 0 ? (notional / lastRealClose).toFixed(3) : "0"} sh @ last close {lastRealClose.toFixed(2)} · fee ≈{" "}
-                {money(Number.isFinite(notional) ? notional * FEE_RATE : 0)}
+              <div className="flex items-center justify-between mt-2">
+                <span className="text-[11px] font-mono" style={{ color: TV.dim }}>
+                  Leverage
+                </span>
+                <Seg options={LEVERAGES.map((l) => [String(l), `${l}×`])} value={String(L)} onChange={(v) => setLev(Number(v))} testid="lev" hot={(v) => Number(v) >= 3} />
+              </div>
+              <div className="flex items-center justify-between mt-2 gap-1">
+                <span className="text-[11px] font-mono" style={{ color: TV.dim }}>
+                  Stop-loss
+                </span>
+                <Seg options={[["off", "off"], ...SL_PRESETS.map((p) => [String(p), `${p}%`] as [string, string])]} value={slPct === null ? "off" : String(slPct)} onChange={(v) => setSlPct(v === "off" ? null : Number(v))} testid="sl" />
+              </div>
+              <div className="flex items-center justify-between mt-2 gap-1">
+                <span className="text-[11px] font-mono" style={{ color: TV.dim }}>
+                  Take-profit
+                </span>
+                <Seg options={[["off", "off"], ...TP_PRESETS.map((p) => [String(p), `${p}%`] as [string, string])]} value={tpPct === null ? "off" : String(tpPct)} onChange={(v) => setTpPct(v === "off" ? null : Number(v))} testid="tp" />
+              </div>
+              <div className="mt-2 font-mono text-[11px] leading-relaxed rounded p-1.5" style={{ color: TV.dim, background: TV.panel }} data-testid="ticket-preview">
+                position <b style={{ color: TV.text }}>{Number.isFinite(notional) ? money(notional, 0) : "—"}</b> ≈{" "}
+                {Number.isFinite(notional) && notional > 0 ? (notional / refPrice).toFixed(2) : "0"} sh @ {refPrice.toFixed(2)} · fee ≈ {money(Number.isFinite(notional) ? notional * FEE_RATE : 0)}
+                <br />
+                liq ≈ <b style={{ color: "#ff5fc8" }}>{estLiq.toFixed(2)}</b> ({side === "long" ? "−" : "+"}
+                {((100 * (1 - MAINT_RATIO)) / L).toFixed(1)}%)
+                {L > 1 && Number.isFinite(notional) ? ` · financing ≈ ${money((notional - margin) * FIN_RATE_DAILY)}/day` : ""}
+                {estSl !== null && (
+                  <>
+                    <br />
+                    SL {estSl.toFixed(2)}
+                    {slBeyondLiq && <b style={{ color: TV.down }}> (beyond liq — never reached!)</b>}
+                  </>
+                )}
+                {estTp !== null && <>{estSl !== null ? " · " : <br />}TP {estTp.toFixed(2)}</>}
               </div>
               <button
                 className="mt-2 w-full py-2 rounded font-bold disabled:opacity-40"
@@ -642,20 +890,48 @@ export default function Mission() {
                 onClick={place}
                 data-testid="place-order"
               >
-                {side === "long" ? "Buy" : "Short"} {symbol} {Number.isFinite(notional) && notional > 0 ? money(notional, 0) : ""}
+                {side === "long" ? "Buy" : "Short"} {symbol} {Number.isFinite(notional) && notional > 0 ? money(notional, 0) : ""} · {L}×
+                {otype === "limit" && limitPrice > 0 ? ` @ ${limitPrice.toFixed(2)} LMT` : ""}
               </button>
-              {sim.positions[symbol] && (
-                <button
-                  className="mt-2 w-full py-2 rounded font-bold border disabled:opacity-40"
-                  style={{ borderColor: TV.amber, color: TV.amber }}
-                  disabled={pending.some((o) => o.symbol === symbol && o.action === "close")}
-                  onClick={() => closePos(symbol)}
-                  data-testid="ticket-close"
-                >
-                  {pending.some((o) => o.symbol === symbol && o.action === "close")
-                    ? `Closing ${symbol} at next open…`
-                    : `Close ${sim.positions[symbol]!.side.toUpperCase()} ${symbol} (${signedMoney(unrealizedOf(sim.positions[symbol]!, px(symbol)))})`}
-                </button>
+              {pos && (
+                <div className="mt-2 rounded border p-2" style={{ borderColor: TV.border }} data-testid="position-tools">
+                  <button
+                    className="w-full py-2 rounded font-bold border disabled:opacity-40"
+                    style={{ borderColor: TV.amber, color: TV.amber }}
+                    disabled={pending.some((o) => o.symbol === symbol && o.action === "close")}
+                    onClick={() => closePos(symbol)}
+                    data-testid="ticket-close"
+                  >
+                    {pending.some((o) => o.symbol === symbol && o.action === "close")
+                      ? `Closing ${symbol} at next open…`
+                      : `Close ${pos.side.toUpperCase()} ${symbol} (${signedMoney(unrealizedOf(pos, px(symbol)))})`}
+                  </button>
+                  <div className="flex items-center gap-1 mt-2 font-mono text-[11px]">
+                    <span style={{ color: TV.dim }}>SL</span>
+                    <input
+                      inputMode="decimal"
+                      placeholder="none"
+                      className="w-0 flex-1 px-1.5 py-1 rounded outline-none border"
+                      style={{ background: TV.panel, borderColor: TV.border, color: TV.text }}
+                      value={bkSl}
+                      onChange={(e) => setBkSl(e.target.value)}
+                      data-testid="pos-sl"
+                    />
+                    <span style={{ color: TV.dim }}>TP</span>
+                    <input
+                      inputMode="decimal"
+                      placeholder="none"
+                      className="w-0 flex-1 px-1.5 py-1 rounded outline-none border"
+                      style={{ background: TV.panel, borderColor: TV.border, color: TV.text }}
+                      value={bkTp}
+                      onChange={(e) => setBkTp(e.target.value)}
+                      data-testid="pos-tp"
+                    />
+                    <button className="px-2 py-1 rounded border" style={{ borderColor: TV.blue, color: TV.text }} onClick={updateBracket} data-testid="update-bracket">
+                      set
+                    </button>
+                  </div>
+                </div>
               )}
               {(ticketMsg || draftErr) && (
                 <div className="mt-1 text-xs" style={{ color: ticketMsg ? TV.text : TV.down }} data-testid="ticket-msg">
@@ -666,9 +942,12 @@ export default function Mission() {
           )}
 
           {running && (
-            <section className="order-3 lg:order-none text-[11px]" style={{ color: TV.dim }}>
-              The tape runs live — pause any time. No leverage, max {money(MAX_PER_ASSET, 0)} per asset, {(FEE_RATE * 100).toFixed(1)}% fee. Goal/floor
-              are checked at each close. ↺ restarts{canAbandon ? " (logs a failed attempt)" : ""}.
+            <section className="order-3 lg:order-none text-[11px] leading-snug" style={{ color: TV.dim }} data-testid="rules">
+              Isolated margin: margin = position ÷ leverage, max {money(MAX_PER_ASSET, 0)} per stock, total margin ≤ equity. Liquidation when a position loses{" "}
+              {(100 * (1 - MAINT_RATIO)).toFixed(0)}% of its margin (maintenance {(MAINT_RATIO * 100).toFixed(0)}%) — checked against the real daily high/low; if the open gaps past
+              your stop or liquidation price you are filled at the open (worse). If stop and take-profit are both inside one day&apos;s range, the stop counts first.
+              Financing {(FIN_RATE_ANNUAL * 100).toFixed(0)}%/yr on the borrowed part, fee {(FEE_RATE * 100).toFixed(1)}% per fill. ↺ restarts
+              {canAbandon ? " (logs a failed attempt)" : ""}.
             </section>
           )}
 
@@ -700,62 +979,161 @@ export default function Mission() {
   );
 }
 
+function bracketText(o: OrderInput): string {
+  const parts = [o.slPct !== undefined ? `SL ${o.slPct}%` : "", o.tpPct !== undefined ? `TP ${o.tpPct}%` : ""].filter(Boolean);
+  return parts.length ? ` · ${parts.join(" ")}` : "";
+}
+
 function fillLine(f: Fill): string {
   const o = f.order;
-  const what = o.action === "close" ? `CLOSE ${o.symbol}` : `${o.side!.toUpperCase()} ${o.symbol} ${money(o.notional!, 0)}`;
+  if (f.kind === "cancel") return `${f.date} ${f.status === "filled" ? "CANCELLED" : "CANCEL REJECTED"} ${o.symbol} limit${f.reason ? `: ${f.reason}` : ""}`;
+  if (f.kind === "bracket") return `${f.date} ${f.status === "filled" ? "SL/TP SET" : "SL/TP REJECTED"} ${o.symbol}${f.reason ? `: ${f.reason}` : ` → SL ${o.sl ?? "—"} TP ${o.tp ?? "—"}`}`;
+  const isEntry = f.kind === "entry" || f.kind === "limit";
+  const what = isEntry
+    ? `${o.side!.toUpperCase()} ${o.symbol} ${money(o.notional!, 0)} ${o.leverage ?? 1}×${f.kind === "limit" ? " (limit)" : ""}`
+    : { close: "CLOSE", stop: "STOP-LOSS", takeprofit: "TAKE-PROFIT", liquidation: "LIQUIDATED" }[f.kind as "close"] + ` ${o.symbol}`;
   if (f.status === "rejected") return `${f.date} REJECTED ${what}: ${f.reason}`;
   const pnl = f.realized !== undefined ? ` · realized ${signedMoney(f.realized)}` : "";
-  return `${f.date} FILLED ${what} · ${f.shares!.toFixed(3)} sh @ ${f.price!.toFixed(2)} · fee ${money(f.fee!)}${pnl}`;
+  const gap = f.gap ? " · GAPPED through the level, filled at the open" : "";
+  return `${f.date} ${isEntry ? "FILLED " : ""}${what} · ${f.shares!.toFixed(3)} sh @ ${f.price!.toFixed(2)} · fee ${money(f.fee!)}${pnl}${gap}`;
 }
 
 function Positions({
   sim,
   px,
   onClose,
+  onPick,
   canTrade,
   pending,
 }: {
   sim: SimResult;
   px: (s: Sym) => number;
   onClose: (s: Sym) => void;
+  onPick: (s: Sym) => void;
   canTrade: boolean;
   pending: OrderInput[];
 }) {
   const list = SYMBOLS.filter((s) => sim.positions[s]);
   if (!list.length) return <Empty text="Flat. No open positions." />;
+  const th = "px-1.5 py-1 text-left font-normal whitespace-nowrap";
+  const td = "px-1.5 py-1 whitespace-nowrap";
   return (
-    <div>
-      {list.map((s) => {
-        const p = sim.positions[s]!;
-        const last = px(s);
-        const u = unrealizedOf(p, last);
-        const closing = pending.some((o) => o.symbol === s && o.action === "close");
+    <table className="w-full min-w-[620px]" data-testid="positions-table">
+      <thead style={{ color: TV.dim }}>
+        <tr>
+          <th className={th}>Symbol</th>
+          <th className={th}>Side</th>
+          <th className={th}>Size</th>
+          <th className={th}>Margin</th>
+          <th className={th}>Avg → Last</th>
+          <th className={th}>P&amp;L (ROE)</th>
+          <th className={th}>Liq.</th>
+          <th className={th}>SL / TP</th>
+          <th className={th}>M.lvl</th>
+          <th className={th} />
+        </tr>
+      </thead>
+      <tbody>
+        {list.map((s) => {
+          const p = sim.positions[s]!;
+          const last = px(s);
+          const u = unrealizedOf(p, last);
+          const lvl = marginLevel(p, last);
+          const closing = pending.some((o) => o.symbol === s && o.action === "close");
+          return (
+            <tr key={s} className="border-t" style={{ borderColor: TV.border }} data-testid={`position-${s}`}>
+              <td className={td}>
+                <button className="font-bold underline decoration-dotted" onClick={() => onPick(s)}>
+                  {s}
+                </button>
+              </td>
+              <td className={td}>
+                <b style={{ color: p.side === "long" ? TV.up : TV.down }}>{p.side.toUpperCase()}</b> {posLeverage(p).toFixed(1).replace(/\.0$/, "")}×
+              </td>
+              <td className={td}>{money(p.shares * last, 0)}</td>
+              <td className={td}>{money(p.margin, 0)}</td>
+              <td className={td} style={{ color: TV.dim }}>
+                {p.avgPrice.toFixed(2)} → <span style={{ color: TV.text }}>{last.toFixed(2)}</span>
+              </td>
+              <td className={td} style={{ color: u >= 0 ? TV.up : TV.down }}>
+                {signedMoney(u)} ({pct(u / p.margin, 1)})
+              </td>
+              <td className={td} style={{ color: "#ff5fc8" }} data-testid={`liq-${s}`}>
+                {liqPrice(p).toFixed(2)}
+              </td>
+              <td className={td}>
+                {p.sl !== undefined ? p.sl.toFixed(2) : "—"} / {p.tp !== undefined ? p.tp.toFixed(2) : "—"}
+              </td>
+              <td className={td} style={{ color: lvl < 0.7 ? TV.down : lvl < 0.85 ? TV.amber : TV.text }}>
+                {(lvl * 100).toFixed(0)}%
+              </td>
+              <td className={td}>
+                {canTrade && (
+                  <button
+                    className="min-h-[32px] px-3 rounded border disabled:opacity-40"
+                    style={{ borderColor: TV.amber, color: TV.amber }}
+                    disabled={closing}
+                    onClick={() => onClose(s)}
+                    data-testid={`close-${s}`}
+                  >
+                    {closing ? "closing…" : "close"}
+                  </button>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** compact segmented control */
+function Seg({
+  options,
+  value,
+  onChange,
+  testid,
+  hot,
+}: {
+  options: [string, string][];
+  value: string;
+  onChange: (v: string) => void;
+  testid: string;
+  hot?: (v: string) => boolean;
+}) {
+  return (
+    <div className="flex rounded border overflow-hidden" style={{ borderColor: TV.border }}>
+      {options.map(([v, label]) => {
+        const on = v === value;
         return (
-          <div key={s} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 border-b" style={{ borderColor: TV.border }} data-testid={`position-${s}`}>
-            <b className="w-12">{s}</b>
-            <b style={{ color: p.side === "long" ? TV.up : TV.down }}>{p.side.toUpperCase()}</b>
-            <span>{p.shares.toFixed(3)} sh</span>
-            <span style={{ color: TV.dim }}>
-              avg {p.avgPrice.toFixed(2)} → {last.toFixed(2)}
-            </span>
-            <span style={{ color: u >= 0 ? TV.up : TV.down }}>
-              {signedMoney(u)} ({pct(u / p.entryNotional, 1)})
-            </span>
-            {canTrade && (
-              <button
-                className="ml-auto min-h-[36px] px-3 rounded border disabled:opacity-40"
-                style={{ borderColor: TV.amber, color: TV.amber }}
-                disabled={closing}
-                onClick={() => onClose(s)}
-                data-testid={`close-${s}`}
-              >
-                {closing ? "closing…" : "close"}
-              </button>
-            )}
-          </div>
+          <button
+            key={v}
+            className="min-h-[32px] px-2 font-mono text-[11px]"
+            style={{ background: on ? (hot?.(v) ? TV.amber : TV.blue) : "transparent", color: on ? (hot?.(v) ? "#000" : "#fff") : TV.dim }}
+            onClick={() => onChange(v)}
+            data-testid={`${testid}-${v}`}
+          >
+            {label}
+          </button>
         );
       })}
     </div>
+  );
+}
+
+function MiniSpark({ values }: { values: number[] }) {
+  if (values.length < 2) return null;
+  const w = 40,
+    h = 14;
+  const lo = Math.min(...values),
+    hi = Math.max(...values);
+  const pts = values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - ((v - lo) / (hi - lo || 1)) * h).toFixed(1)}`).join(" ");
+  const up = values[values.length - 1] >= values[0];
+  return (
+    <svg width={w} height={h} className="ml-auto shrink-0" aria-hidden>
+      <polyline points={pts} fill="none" stroke={up ? TV.up : TV.down} strokeWidth={1.2} />
+    </svg>
   );
 }
 

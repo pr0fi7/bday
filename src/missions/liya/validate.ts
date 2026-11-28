@@ -1,13 +1,16 @@
 import type { MissionValidator } from "@/lib/game-engine/types";
 import { MEMORIES, type Memory } from "./content";
-import { QUESTIONS } from "./puzzles";
-import { SECTORS, gameOver, isAnswered, type Records } from "./chgk";
+import { BLITZ_ID, ENVELOPES, validBlitzDraw } from "./puzzles";
+import { SECTORS, envelopeQuestion, gameOver, isAnswered, isClosed, type Records } from "./chgk";
 import { isPinCorrect } from "./geo";
 import { isOrderCorrect } from "./timeline";
 
 /** Evidence submitted when the archive is sealed. Everything is re-checked from scratch. */
 export interface LiyaEvidence {
-  /** round-table sector id -> { answer, viewers } */
+  /**
+   * round-table sector id -> record. Envelopes carry the drawn question id (`q`) + answer, the blitz its
+   * three drawn ids (`qs`) + answers; the validator re-checks each answer against puzzles.ts.
+   */
   chgk: Records;
   /** memory id -> pinned position */
   pins: Record<string, { lat: number; lon: number }>;
@@ -20,11 +23,17 @@ export function validateWith(memories: Memory[], evidence: unknown) {
   const e = evidence as Partial<LiyaEvidence>;
   if (memories.length !== 4) return { ok: false as const, reason: "Content error: exactly four memories are required." };
   const rec = (e.chgk && typeof e.chgk === "object" ? e.chgk : {}) as Records;
-  for (const q of QUESTIONS) {
-    if (!isAnswered(q.id, rec[q.id])) return { ok: false as const, reason: `${q.title} was never answered correctly — its postcard is still sealed.` };
+  for (const env of ENVELOPES) {
+    if (!envelopeQuestion(env.id, rec[env.id]))
+      return { ok: false as const, reason: `${env.title} holds no valid question of its theme — its postcard is still sealed.` };
+    if (!isAnswered(env.id, rec[env.id])) return { ok: false as const, reason: `${env.title} was never answered correctly — its postcard is still sealed.` };
   }
+  const drawn = ENVELOPES.map((env) => rec[env.id]?.q);
+  if (new Set(drawn).size !== drawn.length) return { ok: false as const, reason: "The same question was drawn for two envelopes." };
+  const blitz = rec[BLITZ_ID];
+  if (blitz && !validBlitzDraw(blitz.qs)) return { ok: false as const, reason: "Блиц: the drawn questions are not three distinct blitz questions." };
   if (!gameOver(rec)) {
-    const left = SECTORS.filter((s) => !isAnswered(s.id, rec[s.id])).map((s) => s.label);
+    const left = SECTORS.filter((s) => !isClosed(s.id, rec[s.id])).map((s) => s.label);
     return { ok: false as const, reason: `The round table is not finished: ${left.join(", ")} still in play.` };
   }
   const pins = (e.pins && typeof e.pins === "object" ? e.pins : {}) as Record<string, unknown>;

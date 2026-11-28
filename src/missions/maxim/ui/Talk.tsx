@@ -139,7 +139,7 @@ export function Talk({
         type="button"
         data-testid="to-table"
         onClick={onNext}
-        className="w-full rounded-lg bg-[#d9a441] text-[#2b2118] font-black py-3 shadow-[0_4px_0_#8a6418] active:translate-y-0.5"
+        className={`w-full rounded-lg bg-[#d9a441] text-[#2b2118] font-black py-3 shadow-[0_4px_0_#8a6418] active:translate-y-0.5 ${revealed.length === 4 ? "ring-4 ring-[#ffd54a] animate-pulse" : ""}`}
       >
         🎲 To the table ({revealed.length}/4 deals found)
       </button>

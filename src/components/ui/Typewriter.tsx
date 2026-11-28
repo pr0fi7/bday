@@ -29,7 +29,7 @@ export function Typewriter({ lines, speed = 22, onDone, className = "" }: { line
   }, [li, ci, done]);
   return (
     <div
-      className={`font-mono cursor-pointer select-none ${className}`}
+      className={`font-crt cursor-pointer select-none ${className}`}
       onClick={() => {
         if (done) return;
         if (ci < lines[li].length) setCi(lines[li].length);
@@ -45,7 +45,7 @@ export function Typewriter({ lines, speed = 22, onDone, className = "" }: { line
       {!done && (
         <p className="mb-2">
           {lines[li].slice(0, ci)}
-          <span className="animate-pulse">█</span>
+          <span className="animate-pulse">▌</span>
         </p>
       )}
     </div>

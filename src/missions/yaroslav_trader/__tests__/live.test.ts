@@ -6,10 +6,9 @@ import { FLOOR_WARNING, pauseReason } from "../autopause";
 
 const D0402 = DATES.indexOf("2025-04-02");
 const D0408 = DATES.indexOf("2025-04-08");
-const WIN: OrderInput[] = [
-  { placedDay: D0402, symbol: "AAPL", action: "open", side: "short", notional: 4000 },
-  { placedDay: D0402, symbol: "TSLA", action: "open", side: "short", notional: 4000 },
-];
+const WIN: OrderInput[] = (["AAPL", "TSLA"] as const).map((symbol) => ({
+  placedDay: D0402, symbol, action: "open", side: "short", notional: 12000, leverage: 3,
+}));
 
 /** Replays the auto-play loop: which sessions does the tape stop on? */
 function autoStops(orders: OrderInput[]) {
@@ -46,15 +45,15 @@ describe("intraday animation is cosmetic and faithful to the real bar", () => {
 
 describe("auto-pause", () => {
   it("stops on every news day and on the goal for the reference run", () => {
-    expect(autoStops(WIN)).toEqual(["2025-03-04:news", "2025-04-02:news", "2025-04-03:news", "2025-04-04:news", "2025-04-08:won"]);
+    expect(autoStops(WIN)).toEqual(["2025-03-04:news", "2025-04-02:news", "2025-04-03:news", "2025-04-04:news", "2025-04-07:won"]);
   });
   it("a flat run sees all headlines and stops at the end of the tape", () => {
     const stops = autoStops([]);
     expect(stops.filter((x) => x.endsWith("news"))).toHaveLength(EVENTS.length);
     expect(stops.at(-1)).toBe(`${DATES[LAST_DAY]}:expired`);
   });
-  it("warns once when equity nears the floor, then stops on the bust", () => {
-    // chasing the crash: shorting NVDA + TSLA after the 04-03 collapse
+  it("warns once (risk alert / margin call), then stops on the bust", () => {
+    // chasing the crash at 1×: shorting NVDA + TSLA after the 04-03 collapse
     const late: OrderInput[] = (["NVDA", "TSLA"] as const).map((symbol) => ({
       placedDay: D0402 + 1, symbol, action: "open", side: "short", notional: 4000,
     }));
@@ -62,5 +61,19 @@ describe("auto-pause", () => {
     expect(stops.filter((x) => x.endsWith("floor"))).toHaveLength(1);
     expect(stops.at(-1)).toMatch(/:bust$/);
     expect(simulate(late, D0408).equity).toBeGreaterThan(FLOOR_WARNING); // no warning yet in crash week
+  });
+  it("pauses on a liquidation", () => {
+    const wrong: OrderInput[] = (["AAPL", "TSLA"] as const).map((symbol) => ({
+      placedDay: D0402, symbol, action: "open", side: "long", notional: 20000, leverage: 5,
+    }));
+    const stops = autoStops(wrong);
+    // 5× long into Liberation Day: TSLA liquidated on 04-04 and the account busts the same close
+    expect(stops.at(-1)).toBe("2025-04-04:bust");
+    expect(pauseReason(simulate(wrong, D0402 + 2), false)?.text).toMatch(/LIQUIDATED: TSLA/);
+    // a single smaller 5× AAPL long survives 04-04 and is liquidated by the 04-07 opening gap
+    const one: OrderInput[] = [{ placedDay: D0402, symbol: "AAPL", action: "open", side: "long", notional: 5000, leverage: 5 }];
+    const r = pauseReason(simulate(one, D0402 + 3), true)!;
+    expect(r.kind).toBe("liq");
+    expect(r.text).toMatch(/AAPL @ 177.20 \(gapped through/);
   });
 });

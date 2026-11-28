@@ -14,6 +14,9 @@ import { MediaSlot, Avatar } from "@/components/media/MediaSlot";
 import { Confetti } from "@/components/ui/Confetti";
 import { sfx } from "@/lib/sfx";
 import { useHydrated } from "@/lib/useHydrated";
+import { FriendScene } from "@/components/pixel/FriendScene";
+import { FRIEND_SPRITES } from "@/components/pixel/friendSprites";
+import { Pixel } from "@/components/pixel/Pixel";
 
 type Phase = "intro" | "play" | "reward";
 
@@ -49,7 +52,7 @@ export function MissionShell({ id }: { id: FriendId }) {
     () =>
       dynamic(entry.load, {
         ssr: false,
-        loading: () => <div className="p-10 font-mono text-sm text-white/60 animate-pulse">DECRYPTING MISSION MODULE…</div>,
+        loading: () => <div className="p-10 font-crt text-xl text-phosphor/80 animate-pulse">DECRYPTING MISSION MODULE…</div>,
       }),
     [entry],
   );
@@ -107,20 +110,20 @@ export function MissionShell({ id }: { id: FriendId }) {
   if (!hydrated) return <div className="min-h-screen bg-archive" />;
 
   return (
-    <div className="min-h-screen bg-archive text-white flex flex-col">
-      <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-white/10 bg-black/70 backdrop-blur px-3 py-2 text-sm">
-        <Link href="/play" className="font-mono text-white/70 hover:text-white px-2 py-1 rounded border border-white/10" data-testid="back-to-hub">
+    <div className="min-h-screen bg-archive text-fg flex flex-col">
+      <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-[var(--line)] bg-[#120e09]/95 px-3 py-2 text-sm" style={{ boxShadow: `inset 0 -2px 0 ${friend.accent}55` }}>
+        <Link href="/play" className="font-mono text-[12px] tracking-wider text-muted hover:text-fg px-2 py-1 rounded-[2px] border border-[var(--line)]" data-testid="back-to-hub">
           ← HUB
         </Link>
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span>{friend.emoji}</span>
-          <span className="truncate font-semibold">{friend.missionTitle}</span>
-          <span className="hidden sm:inline text-white/40 truncate">· {friend.name}</span>
+          <Pixel sprite={FRIEND_SPRITES[id].emblem} size={22} />
+          <span className="truncate font-display font-semibold text-[15px]">{friend.missionTitle}</span>
+          <span className="hidden sm:inline text-faint truncate font-display italic">· {friend.name}</span>
         </div>
         {phase === "play" && (
           <>
             <button
-              className="px-3 py-1 rounded bg-amber-400/90 text-black font-bold"
+              className="px-3 py-1 rounded-[2px] bg-brass text-ink font-mono font-semibold text-[13px] shadow-[2px_2px_0_#000]"
               onClick={() => {
                 setHintOpen(true);
                 sfx("click");
@@ -129,14 +132,14 @@ export function MissionShell({ id }: { id: FriendId }) {
             >
               💡 Hint {hintsUsed}/3
             </button>
-            <button className="px-3 py-1 rounded border border-white/20 hover:bg-white/10" onClick={restart} data-testid="restart-button">
+            <button className="px-3 py-1 rounded-[2px] border border-[var(--line-strong)] font-mono text-[13px] hover:bg-white/5" onClick={restart} data-testid="restart-button">
               ↺<span className="hidden sm:inline"> Restart</span>
             </button>
           </>
         )}
         {organizer && !completion && (
           <button
-            className="px-2 py-1 rounded border border-red-400 text-red-300 text-xs font-mono"
+            className="px-2 py-1 rounded-[2px] border border-stamp text-stamp text-xs font-mono font-semibold"
             onClick={() => {
               if (confirm("ORGANIZER: force-complete this mission?")) {
                 completeMission(id, true);
@@ -152,41 +155,54 @@ export function MissionShell({ id }: { id: FriendId }) {
 
       <main className="flex-1 relative">
         {phase === "intro" && (
-          <div className="max-w-3xl mx-auto p-4 sm:p-8">
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="classified-card p-5 sm:p-8">
-              <div className="flex items-center gap-4">
-                <Avatar id={id} name={friend.name} accent={friend.accent} emoji={friend.emoji} size={72} />
-                <div>
-                  <div className="font-mono text-xs tracking-[0.3em] text-red-400">CLASSIFIED · MISSION FILE</div>
-                  <h1 className="text-2xl sm:text-3xl font-black">{friend.missionTitle}</h1>
-                  <div className="text-white/60">Assigned to: {friend.name}</div>
+          <div className="max-w-4xl mx-auto p-4 sm:p-8">
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="classified-card overflow-hidden">
+              <div className="h-1.5" style={{ background: friend.accent }} />
+              <div className="p-5 sm:p-8">
+                <div className="flex flex-col-reverse sm:flex-row sm:items-end gap-5 justify-between">
+                  <div className="flex items-center gap-4 min-w-0">
+                    <Avatar id={id} name={friend.name} accent={friend.accent} emoji={friend.emoji} size={72} />
+                    <div className="min-w-0">
+                      <div className="label text-stamp">Classified · mission file</div>
+                      <h1 className="display-title text-3xl sm:text-5xl mt-1">{friend.missionTitle}</h1>
+                      <div className="text-muted font-display italic mt-1">Assigned to: {friend.name}</div>
+                    </div>
+                  </div>
+                  <FriendScene id={id} base={56} className="self-center sm:self-end shrink-0" accent={friend.accent} />
                 </div>
+                <div className="rule my-5" />
+                <div className="paper px-4 py-3 -rotate-[0.4deg]">
+                  <div className="flex items-start gap-3">
+                    <span className="stamp text-[#b5321f] text-[10px] shrink-0 mt-0.5">Damaged</span>
+                    <p className="font-mono text-[13px] leading-snug">{friend.corruptedRecord}</p>
+                  </div>
+                </div>
+                <div className="mt-5">
+                  <MediaSlot
+                    src={media.opening(id)}
+                    kind="video"
+                    className="w-full aspect-video bg-black"
+                    fallbackTitle="Opening transmission"
+                    fallbackText={friend.openingHook}
+                    fallbackEmoji={friend.emoji}
+                    fallbackSprite={FRIEND_SPRITES[id].exhibits[0]}
+                    accent={friend.accent}
+                  />
+                </div>
+                <p className="mt-5 font-display text-xl sm:text-2xl leading-snug">{friend.missionTagline}</p>
+                <button
+                  className="btn mt-6 w-full sm:w-auto !px-7 !py-3.5 !text-base text-ink border-black shadow-[3px_3px_0_#000]"
+                  style={{ background: friend.accent }}
+                  onClick={() => {
+                    sfx("start");
+                    try { localStorage.setItem(missionKey(id, "__started"), "1"); } catch { /* private mode */ }
+                    setPhase("play");
+                  }}
+                  data-testid="mission-start"
+                >
+                  BEGIN MISSION ▶
+                </button>
               </div>
-              <p className="mt-5 font-mono text-sm text-amber-300">{friend.corruptedRecord}</p>
-              <div className="mt-5">
-                <MediaSlot
-                  src={media.opening(id)}
-                  kind="video"
-                  className="w-full aspect-video rounded-lg bg-black"
-                  fallbackTitle="Opening transmission"
-                  fallbackText={friend.openingHook}
-                  fallbackEmoji={friend.emoji}
-                  accent={friend.accent}
-                />
-              </div>
-              <p className="mt-4 text-lg">{friend.missionTagline}</p>
-              <button
-                className="mt-6 w-full sm:w-auto px-6 py-3 rounded-lg font-black text-black text-lg"
-                style={{ background: friend.accent }}
-                onClick={() => {
-                  sfx("start");
-                  try { localStorage.setItem(missionKey(id, "__started"), "1"); } catch { /* private mode */ }
-                  setPhase("play");
-                }}
-                data-testid="mission-start"
-              >
-                BEGIN MISSION ▶
-              </button>
             </motion.div>
           </div>
         )}
@@ -214,27 +230,27 @@ export function MissionShell({ id }: { id: FriendId }) {
             onClick={() => setHintOpen(false)}
           >
             <motion.div
-              className="w-full max-w-lg rounded-xl bg-[#14110a] border border-amber-400/40 p-5"
+              className="w-full max-w-lg paper p-5"
               initial={{ y: 30 }}
               animate={{ y: 0 }}
               onClick={(e) => e.stopPropagation()}
               data-testid="hint-panel"
             >
-              <div className="font-mono text-xs tracking-widest text-amber-300">FIELD MANUAL · PROGRESSIVE HINTS</div>
+              <div className="flex items-center gap-2"><Pixel sprite="magnifier" scale={2} /><div className="font-mono text-[11px] tracking-[0.2em] text-paper-ink/70">FIELD MANUAL · PROGRESSIVE HINTS</div></div>
               <ol className="mt-3 space-y-2">
                 {entry.hints.map((h, i) => (
-                  <li key={i} className={`rounded p-3 text-sm ${i < hintsUsed ? "bg-amber-400/10 text-amber-100" : "bg-white/5 text-white/30"}`}>
-                    <b>Hint {i + 1}:</b> {i < hintsUsed ? h : "██████ ███ ████████ █████"}
+                  <li key={i} className={`rounded-[2px] p-3 text-sm border ${i < hintsUsed ? "border-paper-ink/25 bg-white/40" : "border-transparent bg-paper-ink/10 text-paper-ink/40"}`}>
+                    <b className="font-display">Hint {i + 1}:</b> {i < hintsUsed ? h : "██████ ███ ████████ █████"}
                   </li>
                 ))}
               </ol>
               <div className="mt-4 flex gap-2">
                 {hintsUsed < 3 && (
-                  <button className="px-4 py-2 rounded bg-amber-400 text-black font-bold" onClick={() => revealHint(id)} data-testid="reveal-hint">
+                  <button className="btn btn-primary !py-2" onClick={() => revealHint(id)} data-testid="reveal-hint">
                     Reveal hint {hintsUsed + 1}
                   </button>
                 )}
-                <button className="px-4 py-2 rounded border border-white/20" onClick={() => setHintOpen(false)}>
+                <button className="btn !py-2 border-paper-ink/30 text-paper-ink" onClick={() => setHintOpen(false)}>
                   Close
                 </button>
               </div>
@@ -251,8 +267,8 @@ export function MissionShell({ id }: { id: FriendId }) {
             animate={{ y: 0, opacity: 1, rotate: 0 }}
             exit={{ y: -80, opacity: 0 }}
           >
-            <div className="pointer-events-auto max-w-xl w-full rounded-lg border-4 border-yellow-300 bg-[#0047ab] p-4 shadow-2xl">
-              <div className="flex items-center gap-2 font-mono text-xs text-yellow-300 tracking-widest">
+            <div className="pointer-events-auto max-w-xl w-full rounded-[3px] border-[3px] border-black bg-[#1d2f63] p-4 shadow-[6px_6px_0_rgba(0,0,0,.6)]" style={{ backgroundImage: "repeating-linear-gradient(0deg, rgba(255,255,255,.04) 0 1px, transparent 1px 3px)" }}>
+              <div className="flex items-center gap-2 font-mono text-[11px] text-[#ffd500] tracking-[0.2em]">
                 <span className="animate-pulse">●</span> NATIONAL ARCHIVE EMERGENCY BROADCAST
               </div>
               <div className="mt-2 flex gap-3 items-center">
@@ -260,16 +276,17 @@ export function MissionShell({ id }: { id: FriendId }) {
                   src={media.meme(id)}
                   kind="video"
                   poster={media.memePoster(id)}
-                  className="w-28 h-20 object-cover rounded"
+                  className="w-28 h-20 object-cover shrink-0"
                   autoPlay
                   muted
                   controls={false}
                   fallbackEmoji="📺"
+                  fallbackSprite={FRIEND_SPRITES[id].emblem}
                   accent="#ffd400"
                 />
-                <p className="font-bold">{interruptText}</p>
+                <p className="font-display text-lg leading-snug text-[#fff4e6]">{interruptText}</p>
               </div>
-              <button className="mt-2 text-xs underline text-yellow-200" onClick={() => setInterruptText(null)} data-testid="meme-dismiss">
+              <button className="mt-2 font-mono text-[11px] underline text-[#ffd500]/80" onClick={() => setInterruptText(null)} data-testid="meme-dismiss">
                 dismiss broadcast
               </button>
             </div>
@@ -287,63 +304,72 @@ function RewardScreen({ id, onReplay }: { id: FriendId; onReplay: () => void }) 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-8" data-testid="mission-reward">
       <Confetti />
-      <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="classified-card p-5 sm:p-8 text-center">
-        <div className="font-mono text-xs tracking-[0.3em] text-emerald-400">MEMORY FRAGMENT RECOVERED</div>
-        <h2 className="text-2xl font-black mt-1">{friend.victoryLine}</h2>
-        <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-6">
-          <div className="fragment-tile" style={{ borderColor: friend.accent, color: friend.accent }} data-testid="reward-fragment">
-            {c.fragment}
+      <motion.div initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="classified-card overflow-hidden text-center">
+        <div className="h-1.5" style={{ background: friend.accent }} />
+        <div className="p-5 sm:p-8">
+          <div className="stamp text-verdigris text-xs">Memory fragment recovered</div>
+          <h2 className="display-title text-2xl sm:text-4xl mt-4 max-w-2xl mx-auto">{friend.victoryLine}</h2>
+          <div className="mt-6 flex justify-center">
+            <FriendScene id={id} base={60} max={4} accent={friend.accent} />
           </div>
-          <div className="text-left">
-            <div className="font-mono text-xs text-white/50">GRID POSITION</div>
-            <MiniGrid row={c.grid.row} col={c.grid.col} accent={friend.accent} />
-            <div className="font-mono text-sm mt-1" data-testid="reward-grid">
-              Row {c.grid.row}, Column {c.grid.col}
+          <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-6">
+            <div className="fragment-tile" style={{ borderColor: friend.accent, color: friend.accent }} data-testid="reward-fragment">
+              {c.fragment}
+            </div>
+            <div className="text-left">
+              <div className="label">Grid position</div>
+              <MiniGrid row={c.grid.row} col={c.grid.col} accent={friend.accent} />
+              <div className="font-mono text-sm mt-1" data-testid="reward-grid">
+                Row {c.grid.row}, Column {c.grid.col}
+              </div>
             </div>
           </div>
-        </div>
-        <div className="mt-6">
-          <MediaSlot
-            src={media.victory(id)}
-            kind="video"
-            className="w-full aspect-video rounded-lg bg-black"
-            fallbackTitle="Victory transmission"
-            fallbackText={friend.victoryLine}
-            fallbackEmoji="🏆"
-            accent={friend.accent}
-          />
-        </div>
-        <div className="mt-6 text-left rounded-lg bg-emerald-400/10 border border-emerald-400/30 p-4">
-          <div className="font-mono text-xs text-emerald-300 tracking-widest">IDENTITY MODULE RESTORED</div>
-          <p className="mt-1">{friend.identityTheme}</p>
-        </div>
-        {friend.rewardClue && (
-          <div className="mt-4 text-left rounded-lg bg-amber-400/10 border border-amber-400/40 p-4" data-testid="reward-clue">
-            <div className="font-mono text-xs text-amber-300 tracking-widest">⚠ ATTACHED DOCUMENT — SHARE WITH THE TEAM</div>
-            <p className="mt-1">{friend.rewardClue}</p>
+          <div className="mt-6">
+            <MediaSlot
+              src={media.victory(id)}
+              kind="video"
+              className="w-full aspect-video bg-black"
+              fallbackTitle="Victory transmission"
+              fallbackText={FRIEND_SPRITES[id].quip}
+              fallbackEmoji="🏆"
+              fallbackSprite={FRIEND_SPRITES[id].exhibits[1] ?? FRIEND_SPRITES[id].emblem}
+              accent={friend.accent}
+            />
           </div>
-        )}
-        <div className="mt-6 rounded-lg border border-white/15 p-4">
-          <div className="font-mono text-xs text-white/50">COMPLETION CODE (type this on the host screen if not synced automatically)</div>
-          <div className="mt-1 text-2xl font-mono font-black tracking-widest" data-testid="completion-code">
-            {c.proof}
+          <div className="mt-6 text-left paper p-4">
+            <div className="font-mono text-[11px] tracking-[0.2em] text-[#1f6b55]">IDENTITY MODULE RESTORED</div>
+            <p className="mt-1 font-display text-lg leading-snug">{friend.identityTheme}</p>
           </div>
-          <button
-            className="mt-2 text-xs underline text-white/60"
-            onClick={() => {
-              navigator.clipboard?.writeText(c.proof).then(() => setCopied(true), () => {});
-            }}
-          >
-            {copied ? "copied ✓" : "copy"}
-          </button>
-        </div>
-        <div className="mt-6 flex flex-wrap gap-3 justify-center">
-          <Link href="/play" className="px-5 py-3 rounded-lg font-bold text-black" style={{ background: friend.accent }}>
-            Return to archive hub
-          </Link>
-          <button className="px-5 py-3 rounded-lg border border-white/20" onClick={onReplay} data-testid="replay-mission">
-            Replay mission
-          </button>
+          {friend.rewardClue && (
+            <div className="mt-4 text-left rounded-[3px] border-2 border-dashed border-brass/60 bg-brass/5 p-4" data-testid="reward-clue">
+              <div className="flex items-center gap-2 font-mono text-[11px] text-brass tracking-[0.2em]">
+                <Pixel sprite="folder" scale={1.5} /> ATTACHED DOCUMENT — SHARE WITH THE TEAM
+              </div>
+              <p className="mt-2">{friend.rewardClue}</p>
+            </div>
+          )}
+          <div className="mt-6 border border-[var(--line)] p-4">
+            <div className="label !text-[10px]">Completion code (type this on the host screen if not synced automatically)</div>
+            <div className="mt-1 text-2xl font-mono font-bold tracking-widest" data-testid="completion-code">
+              {c.proof}
+            </div>
+            <button
+              className="mt-2 font-mono text-xs underline text-muted"
+              onClick={() => {
+                navigator.clipboard?.writeText(c.proof).then(() => setCopied(true), () => {});
+              }}
+            >
+              {copied ? "copied ✓" : "copy"}
+            </button>
+          </div>
+          <div className="mt-6 flex flex-wrap gap-3 justify-center">
+            <Link href="/play" className="btn text-ink border-black shadow-[3px_3px_0_#000]" style={{ background: friend.accent }}>
+              Return to archive hub
+            </Link>
+            <button className="btn btn-ghost" onClick={onReplay} data-testid="replay-mission">
+              Replay mission
+            </button>
+          </div>
         </div>
       </motion.div>
     </div>
@@ -357,7 +383,7 @@ export function MiniGrid({ row, col, accent }: { row: number; col: number; accen
         const r = Math.floor(i / 3) + 1,
           cc = (i % 3) + 1;
         const on = r === row && cc === col;
-        return <div key={i} className="aspect-square rounded-sm" style={{ background: on ? accent : "rgba(255,255,255,0.08)" }} />;
+        return <div key={i} className="aspect-square" style={{ background: on ? accent : "rgba(236,225,200,0.08)" }} />;
       })}
     </div>
   );

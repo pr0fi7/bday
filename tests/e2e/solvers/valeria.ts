@@ -31,6 +31,9 @@ export async function solve(page: Page): Promise<void> {
   await setStepper(page, "time", 45);
   await page.getByTestId("pie-bake").click();
 
+  // the warm interstitial card between the pie and the letter: one click
+  await page.getByTestId("bridge-continue").click();
+
   await page.getByTestId("raven-input").fill(
     "I feel sad because the dessert buffet vanished right before our party. I'd like you to bring it back and join us at the pool.",
   );

@@ -13,11 +13,28 @@ async function playUntilPause(page: Page) {
   await expect(page.getByTestId("breaking-banner")).toBeVisible();
 }
 
-async function short(page: Page, sym: string, size: string) {
+/** Market short: `margin` dollars of your own money at `lev`× leverage. */
+async function short(page: Page, sym: string, margin: string, lev: number) {
   await page.getByTestId(`ticker-${sym}`).click();
   await page.getByTestId("side-short").click();
-  await page.getByTestId("order-size").fill(size);
+  await page.getByTestId("type-market").click();
+  await page.getByTestId("order-size").fill(margin);
+  await page.getByTestId(`lev-${lev}`).click();
   await page.getByTestId("place-order").click();
+}
+
+/** Smoke-test the chart drawing tools: one horizontal line + one Fibonacci retracement. */
+async function draw(page: Page) {
+  const layer = page.getByTestId("draw-layer");
+  const box = (await layer.boundingBox())!;
+  await page.getByTestId("draw-hline").click();
+  await expect(layer).toHaveAttribute("data-tool", "hline");
+  await layer.click({ position: { x: box.width * 0.5, y: box.height * 0.3 } });
+  await page.getByTestId("draw-fib").click();
+  await layer.click({ position: { x: box.width * 0.3, y: box.height * 0.15 } });
+  await layer.click({ position: { x: box.width * 0.6, y: box.height * 0.6 } });
+  await expect(layer).toHaveAttribute("data-tool", "cursor");
+  await expect(page.locator('[data-testid="drawing"]')).toHaveCount(2);
 }
 
 export async function solve(page: Page): Promise<void> {
@@ -29,13 +46,14 @@ export async function solve(page: Page): Promise<void> {
   for (let i = 0; i < 5 && (await date(page)) < "2025-04-02"; i++) await playUntilPause(page);
   await expect(page.getByTestId("replay-date")).toHaveText("2025-04-02");
   await expect(page.getByTestId("breaking-banner")).toContainText("Liberation Day");
-  // Short before the next open.
-  await short(page, "AAPL", "4000");
-  await short(page, "TSLA", "4000");
+  await draw(page);
+  // Short before the next open: $4,000 margin each at 3× ($12,000 positions).
+  await short(page, "AAPL", "4000", 3);
+  await short(page, "TSLA", "4000", 3);
   await expect(page.getByTestId("pending-order")).toHaveCount(2);
-  // Resume through the crash headlines (04-03, 04-04) until the goal stops the tape on 04-08.
+  // Resume through the crash headlines (04-03, 04-04) until the goal stops the tape on 04-07.
   for (let i = 0; i < 5 && !(await page.getByTestId("run-won").isVisible()); i++) await playUntilPause(page);
   await expect(page.getByTestId("run-won")).toBeVisible();
-  await expect(page.getByTestId("replay-date")).toHaveText("2025-04-08");
+  await expect(page.getByTestId("replay-date")).toHaveText("2025-04-07");
   await page.getByTestId("submit-run").click();
 }

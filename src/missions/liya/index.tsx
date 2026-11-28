@@ -1,21 +1,40 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMission, useMissionState } from "@/lib/game-engine/missionContext";
 import { DOG_NAME, FINAL_LETTER, IS_DEMO_CONTENT, MEMORIES } from "./content";
 import { ENTRANCE, FINAL_SPOT, envelopeSpot, roomById, spotById, type Spot } from "./apartment";
 import {
   BLACK_BOX,
-  BLITZ,
   BLITZ_ID,
   BLITZ_SECONDS,
+  BLITZ_SIZE,
+  ENVELOPES,
+  GRACE_SECONDS,
   MAIN_SECONDS,
-  QUESTIONS,
+  THEME_LABEL,
+  blitzById,
   checkBlackBox,
   checkQuestion,
-  matches,
+  drawBlitz,
+  drawQuestion,
+  envelopeById,
+  seededRandom,
 } from "./puzzles";
-import { SECTORS, WIN_SCORE, availableSectors, gameOver, isAnswered, score, sectorById, type Records } from "./chgk";
+import {
+  SECTORS,
+  WIN_SCORE,
+  availableSectors,
+  envelopeQuestion,
+  forcedSector,
+  gameOver,
+  isAnswered,
+  isClosed,
+  score,
+  sectorById,
+  spinsPlayed,
+  type Records,
+} from "./chgk";
 import { formatCoords, isPinCorrect, type LatLon } from "./geo";
 import { initialOrder, isOrderCorrect } from "./timeline";
 import type { LiyaEvidence } from "./validate";
@@ -24,7 +43,7 @@ import { AtlasMap } from "./ui/Atlas";
 import { Passport, PostStamp, Postcard } from "./ui/Cards";
 import { PhotoTimeline } from "./ui/Timeline";
 import { RoundTable, ScoreBoard, playGong, type SpinResult } from "./ui/RoundTable";
-import { AnswerBox, AttentionCard, QuestionHeader, QuestionText, ResultBanner, ViewersBadge, fmtClock } from "./ui/Question";
+import { AnswerBox, AttentionCard, QuestionHeader, QuestionText, ResultBanner, RuleLine, ViewersBadge, fmtClock } from "./ui/Question";
 import { HAND, INK, PAPER, SERIF, TEAL, TERRACOTTA, TYPE, paperBg } from "./ui/theme";
 
 type Tab = "home" | "atlas" | "timeline";
@@ -32,15 +51,43 @@ type Tab = "home" | "atlas" | "timeline";
 const memIndex = (id: string) => MEMORIES.findIndex((m) => m.id === id);
 const VIEWER_TOWNS = ["Zhytomyr", "Novosibirsk", "Lviv", "Haifa", "Tbilisi", "Kharkiv", "Riga"];
 
+/**
+ * Question ids used in earlier games on this device (oldest first). Deliberately OUTSIDE the
+ * `wmm:mission:` namespace, so "Restart mission" keeps it and a replay gets fresh questions.
+ */
+const USED_KEY = "wmm:liya:used-questions";
+function readUsed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(USED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function markUsed(ids: string[]) {
+  try {
+    const rest = readUsed().filter((x) => !ids.includes(x));
+    localStorage.setItem(USED_KEY, JSON.stringify([...rest, ...ids]));
+  } catch {
+    /* private mode — draws are still random */
+  }
+}
+/** "Journey and journal" → "J______ a__ j______" (hint 3). */
+const maskAnswer = (a: string) =>
+  a
+    .split(/[(—]/)[0]
+    .trim()
+    .replace(/[A-Za-z]+/g, (w) => w[0] + "_".repeat(w.length - 1));
+
 export default function Mission() {
   const api = useMission();
   const [tab, setTab] = useMissionState<Tab>("tab", "home");
   const [searched, setSearched] = useMissionState<string[]>("searched", []);
-  const [records, setRecords] = useMissionState<Records>("chgk", {});
+  // v2 keys: random draws changed the record shape (old saves are ignored, not misread)
+  const [records, setRecords] = useMissionState<Records>("chgk2", {});
   const [topAngle, setTopAngle] = useMissionState<number>("topAngle", 0);
-  const [current, setCurrent] = useMissionState<string | null>("current", null);
+  const [storedCurrent, setCurrent] = useMissionState<string | null>("current2", null);
   const [qStart, setQStart] = useMissionState<number | null>("qStart", null);
-  const [blitzDraft, setBlitzDraft] = useMissionState<string[]>("blitzDraft", []);
   const [carrying, setCarrying] = useMissionState<string | null>("carrying", null);
   const [pins, setPins] = useMissionState<Record<string, LatLon>>("pins", {});
   const [activeCard, setActiveCard] = useMissionState<string | null>("activeCard", null);
@@ -58,26 +105,29 @@ export default function Mission() {
   const [note, setNote] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const gongRung = useRef<string | null>(null);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3000);
+    const t = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(t);
   }, [toast]);
 
   // ── derived progress ──────────────────────────────────────────────
-  const found = QUESTIONS.filter((q) => searched.includes(envelopeSpot(q.id).id)).map((q) => q.id);
-  const answeredEnv = QUESTIONS.filter((q) => isAnswered(q.id, records[q.id])).map((q) => q.id);
-  const cards = QUESTIONS.filter((q) => answeredEnv.includes(q.id)).map((q) => MEMORIES[q.memoryIndex]).filter(Boolean);
+  const current = storedCurrent && sectorById(storedCurrent) ? storedCurrent : null;
+  const found = ENVELOPES.filter((e) => searched.includes(envelopeSpot(e.id).id)).map((e) => e.id);
+  const answeredEnv = ENVELOPES.filter((e) => isAnswered(e.id, records[e.id])).map((e) => e.id);
+  const cards = ENVELOPES.filter((e) => answeredEnv.includes(e.id)).map((e) => MEMORIES[e.memoryIndex]).filter(Boolean);
   const { experts, viewers } = score(records);
   const over = gameOver(records);
   const available = availableSectors(records, found);
+  const forceIndex = forcedSector(records, available);
   const pinnedOk = (id: string) => {
     const m = MEMORIES[memIndex(id)];
     return !!m && isPinCorrect(m, pins[id]);
   };
   const allPinned = MEMORIES.every((m) => pinnedOk(m.id));
-  const nextEnvelope = QUESTIONS.find((q) => !found.includes(q.id)) ?? null;
+  const nextEnvelope = ENVELOPES.find((e) => !found.includes(e.id)) ?? null;
   const targetSpot: Spot | null = nextEnvelope ? envelopeSpot(nextEnvelope.id) : timelineDone && over ? FINAL_SPOT : null;
   const targetRoom = targetSpot?.room ?? null;
   const dogAt = targetRoom ? roomById(targetRoom).dog : { x: 205, y: 120 };
@@ -86,31 +136,42 @@ export default function Mission() {
 
   const sector = current ? sectorById(current) ?? null : null;
   const curRec = current ? records[current] : undefined;
-  const curDone = !!current && isAnswered(current, curRec);
-  const seconds = current === BLITZ_ID ? BLITZ_SECONDS : MAIN_SECONDS;
-  const remaining = qStart !== null && current && !curDone ? Math.min(seconds, Math.max(0, seconds - (now - qStart) / 1000)) : null;
-  const question = current ? QUESTIONS.find((q) => q.id === current) ?? null : null;
-  const blitzStep = Math.min(blitzDraft.length, BLITZ.length - 1);
+  const curDone = !!current && isClosed(current, curRec);
+  const isBlitz = sector?.kind === "blitz";
+  /** the point is already decided (viewers) — the sector stays open only for its contents, no clock */
+  const decided = !!curRec?.viewers;
+  const seconds = isBlitz ? BLITZ_SECONDS : MAIN_SECONDS + GRACE_SECONDS;
+  const grace = isBlitz ? 0 : GRACE_SECONDS;
+  const remaining =
+    qStart !== null && current && !curDone && !decided ? Math.min(seconds, Math.max(0, seconds - (now - qStart) / 1000)) : null;
+  const timeUp = remaining === 0;
+  const question = current ? envelopeQuestion(current, curRec) ?? null : null;
+  const envelope = current ? envelopeById(current) ?? null : null;
+  const blitzIds = isBlitz ? curRec?.qs ?? [] : [];
+  const blitzAnswers = isBlitz && Array.isArray(curRec?.answer) ? (curRec.answer as string[]) : [];
+  const blitzStep = Math.min(blitzAnswers.length, BLITZ_SIZE - 1);
+  const blitzQ = blitzById(blitzIds[blitzStep]);
 
-  // ── the minute ────────────────────────────────────────────────────
+  // ── the clock ─────────────────────────────────────────────────────
   useEffect(() => {
-    if (current && !curDone && !intro && qStart === null && !api.isTest) setQStart(Date.now());
-  }, [current, curDone, intro, qStart, api.isTest, setQStart]);
+    if (current && !curDone && !decided && !intro && qStart === null && !api.isTest) setQStart(Date.now());
+  }, [current, curDone, decided, intro, qStart, api.isTest, setQStart]);
 
   useEffect(() => {
-    if (qStart === null || !current || curDone) return;
-    const t = setInterval(() => setNow(Date.now()), 250);
+    if (qStart === null || !current || curDone || decided) return;
+    const t = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(t);
-  }, [qStart, current, curDone]);
+  }, [qStart, current, curDone, decided]);
 
   const giveViewers = (why: "gong" | "wrong") => {
     if (!current || records[current]?.viewers) return;
     setRecords((r) => ({ ...r, [current]: { ...r[current], viewers: true } }));
     const town = VIEWER_TOWNS[viewers % VIEWER_TOWNS.length];
+    const prize = current === BLACK_BOX.id ? "the sector" : "its postcard";
     setToast(
       why === "gong"
-        ? `🔔 ГОНГ! Time's up — the point goes to a viewer from ${town}. You can still answer for the ${current === BLACK_BOX.id || current === BLITZ_ID ? "sector" : "postcard"}.`
-        : `📺 Неверно! A viewer from ${town} wins a book. Keep arguing — the ${current === BLACK_BOX.id || current === BLITZ_ID ? "sector" : "envelope"} is still in play.`,
+        ? `🔔 ГОНГ! No answer — the point goes to a viewer from ${town}. Crack it anyway for ${prize}.`
+        : `📺 Неверно! A viewer from ${town} wins a book. Keep arguing — ${prize} is still in play.`,
     );
     if (!flags.viewers) {
       setFlags((f) => ({ ...f, viewers: true }));
@@ -118,16 +179,62 @@ export default function Mission() {
     }
   };
 
-  useEffect(() => {
-    if (remaining === 0 && current && !records[current]?.viewers) {
-      playGong();
-      giveViewers("gong");
+  /** Strict blitz: one miss or the gong ends it, the viewers take the point. */
+  const loseBlitz = (why: "gong" | "wrong", given?: string) => {
+    if (!current || records[current]?.viewers) return;
+    setRecords((r) => {
+      const rec = r[BLITZ_ID] ?? {};
+      const prev = Array.isArray(rec.answer) ? (rec.answer as string[]) : [];
+      return { ...r, [BLITZ_ID]: { ...rec, answer: given !== undefined ? [...prev, given] : prev, viewers: true } };
+    });
+    setInput("");
+    setQStart(null);
+    setResultFor(BLITZ_ID);
+    setQOpen(true);
+    setToast(why === "gong" ? "🔔 ГОНГ! Time's up — the blitz goes to the viewers." : "📺 Неверно! The blitz is lost — all three or nothing.");
+    if (!flags.viewers) {
+      setFlags((f) => ({ ...f, viewers: true }));
+      setTimeout(() => api.interrupt(1), 1400);
     }
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  };
+
+  useEffect(() => {
+    if (remaining === null || !current) return;
+    const key = `${current}:${qStart}`;
+    // the minute is over: gong, then «Время! Ответ!» (envelopes / black box only)
+    if (!isBlitz && remaining <= GRACE_SECONDS && remaining > 0 && gongRung.current !== key) {
+      gongRung.current = key;
+      playGong();
+    }
+    if (remaining === 0 && !records[current]?.viewers) {
+      if (isBlitz) {
+        playGong();
+        loseBlitz("gong");
+      } else {
+        playGong(true);
+        giveViewers("gong");
+      }
+    }
+  });
 
   // ── round table ───────────────────────────────────────────────────
   const onSpinEnd = (r: SpinResult) => {
     const s = SECTORS[r.index];
+    // draw this sector's question(s): never one already on the table, preferably never seen before
+    const inGame = Object.values(records).flatMap((x) => [...(x?.q ? [x.q] : []), ...(x?.qs ?? [])]);
+    const used = api.isTest ? [] : readUsed();
+    const rnd = api.isTest ? seededRandom(spinsPlayed(records) + 1) : Math.random;
+    if (s.kind === "envelope") {
+      const q = drawQuestion(envelopeById(s.id)!.theme, used, inGame, rnd);
+      setRecords((x) => ({ ...x, [s.id]: { q } }));
+      if (!api.isTest) markUsed([q]);
+    } else if (s.kind === "blitz") {
+      const qs = drawBlitz(used, inGame, rnd);
+      setRecords((x) => ({ ...x, [s.id]: { qs, answer: [] } }));
+      if (!api.isTest) markUsed(qs);
+    } else {
+      setRecords((x) => ({ ...x, [s.id]: {} }));
+    }
     setTopAngle(r.angle);
     setCurrent(s.id);
     setQStart(null);
@@ -135,7 +242,6 @@ export default function Mission() {
     setWrongs(0);
     setResultFor(null);
     setCarrying(null);
-    if (s.id === BLITZ_ID) setBlitzDraft([]);
     setQOpen(true);
     if (r.skipped) setToast("That sector is already played or still empty — by the rules, the arrow moves on clockwise.");
     if (!api.isTest) {
@@ -151,50 +257,48 @@ export default function Mission() {
     setQOpen(true);
     setQStart(null);
     setCarrying(null);
-    const q = QUESTIONS.find((x) => x.id === id);
-    if (q) {
-      const s = envelopeSpot(q.id);
+    const env = envelopeById(id);
+    if (env) {
+      const s = envelopeSpot(env.id);
       setLastFound({ x: s.x + s.w / 2, y: s.y + s.h / 2 });
-      const m = MEMORIES[q.memoryIndex];
+      const m = MEMORIES[env.memoryIndex];
       if (m) setActiveCard(m.id);
     }
   };
 
   const answerMain = () => {
-    if (!question || !input.trim()) return;
-    if (checkQuestion(question, input)) accept(question.id, input.trim());
+    if (!question || !input.trim() || timeUp) return;
+    if (checkQuestion(question, input)) accept(current!, input.trim());
     else {
       setWrongs((w) => w + 1);
-      giveViewers("wrong");
+      if (!decided) giveViewers("wrong");
+      else setToast("Not that either. Read the 🦉 nudge under the question.");
       setInput("");
     }
   };
 
   const answerBlitz = () => {
-    const b = BLITZ[blitzStep];
-    if (!b || !input.trim()) return;
-    if (matches(b.accept, input)) {
-      const next = [...blitzDraft.slice(0, blitzStep), input.trim()];
-      setBlitzDraft(next);
+    if (!blitzQ || !input.trim() || timeUp || decided) return;
+    if (checkQuestion(blitzQ, input)) {
+      const next = [...blitzAnswers.slice(0, blitzStep), input.trim()];
       setInput("");
-      if (next.length === BLITZ.length) accept(BLITZ_ID, next);
-      else if (!api.isTest) setQStart(Date.now()); // fresh 20 seconds for the next one
-    } else {
-      setWrongs((w) => w + 1);
-      giveViewers("wrong");
-      setInput("");
-    }
+      if (next.length === BLITZ_SIZE) accept(BLITZ_ID, next);
+      else {
+        setRecords((r) => ({ ...r, [BLITZ_ID]: { ...r[BLITZ_ID], answer: next } }));
+        if (!api.isTest) setQStart(Date.now()); // fresh 20 seconds for the next one
+      }
+    } else loseBlitz("wrong", input.trim());
   };
 
   const putInBox = () => {
-    if (!carrying) return;
+    if (!carrying || timeUp) return;
     if (checkBlackBox(carrying)) accept(BLACK_BOX.id, carrying);
     else {
       const item = spotById(carrying)?.item ?? "something";
       setCarrying(null);
       setWrongs((w) => w + 1);
-      giveViewers("wrong");
-      setToast(`⬛ The box opens: ${item}. The studio laughs; the viewers take the point. Try another object!`);
+      if (!decided) giveViewers("wrong");
+      setToast(`⬛ The box opens: ${item}. The studio laughs${decided ? "" : "; the viewers take the point"}. Try another object!`);
       setQOpen(true);
     }
   };
@@ -206,11 +310,11 @@ export default function Mission() {
     if (boxHunt) setCarrying(s.id);
     const carryNote = boxHunt ? ` You pick up ${s.item} for the black box.` : "";
     if (s.envelope) {
-      const q = QUESTIONS.find((x) => x.id === s.envelope)!;
-      if (found.includes(q.id)) {
+      const env = envelopeById(s.envelope)!;
+      if (found.includes(env.id)) {
         setNote(`📭 The ${s.label.toLowerCase()} is empty now — that envelope is already on the round table.${carryNote}`);
       } else {
-        setNote(`📩 Hidden in the ${s.label.toLowerCase()}: ${q.title}! It goes straight onto the round table.${carryNote}`);
+        setNote(`📩 Hidden in the ${s.label.toLowerCase()}: ${env.title}! It goes straight onto the round table.${carryNote}`);
         setLastFound({ x: s.x + s.w / 2, y: s.y + s.h / 2 });
       }
       return;
@@ -292,7 +396,7 @@ export default function Mission() {
   // ── stage indicator: one line that always says what to do next ─────
   const boxHunt = sector?.kind === "box" && !curDone;
   const stages: { icon: string; label: string; done: boolean }[] = [
-    { icon: "🐾", label: "Envelopes", done: found.length === QUESTIONS.length },
+    { icon: "🐾", label: "Envelopes", done: found.length === ENVELOPES.length },
     { icon: "🦉", label: "Round table", done: over },
     { icon: "🗺️", label: "Postcards", done: allPinned },
     { icon: "📷", label: "Photos", done: timelineDone },
@@ -305,7 +409,7 @@ export default function Mission() {
       ? { text: `Tap ${DOG_NAME} 🐕 and follow the paw prints to the envelopes — or spin the top right away.`, tab: "home" }
       : !over
         ? available.length > 0
-          ? { text: `Spin the top 🌀 — the arrow picks the question. ${found.length < QUESTIONS.length ? `(${QUESTIONS.length - found.length} envelope(s) still hidden in the flat.)` : ""}`, tab: "home" }
+          ? { text: `Spin the top 🌀 — the arrow picks the question. ${found.length < ENVELOPES.length ? `(${ENVELOPES.length - found.length} envelope(s) still hidden in the flat.)` : ""}`, tab: "home" }
           : { text: `Every sector on the table is played — follow ${DOG_NAME}'s paw prints to the next envelope.`, tab: "home" }
         : !allPinned
           ? { text: "Pin every won postcard on the map where its postmark says.", tab: "atlas" }
@@ -314,7 +418,26 @@ export default function Mission() {
             : { text: `${DOG_NAME} is sitting on the old suitcase in the bedroom — open it.`, tab: "home" };
 
   const resultSector = resultFor ? sectorById(resultFor) : null;
-  const resultQuestion = resultFor ? QUESTIONS.find((q) => q.id === resultFor) : null;
+  const resultEnvelope = resultFor ? envelopeById(resultFor) ?? null : null;
+  const resultQuestion = resultFor ? envelopeQuestion(resultFor, records[resultFor]) ?? null : null;
+  const resultRec = resultFor ? records[resultFor] : undefined;
+  const blitzLost = resultSector?.kind === "blitz" && !isAnswered(BLITZ_ID, resultRec);
+  const blitzReview =
+    resultSector?.kind === "blitz" ? (
+      <span className="flex flex-col gap-1 mt-1" data-testid="blitz-review">
+        {(resultRec?.qs ?? []).map((id, i) => {
+          const b = blitzById(id);
+          const given = Array.isArray(resultRec?.answer) ? (resultRec.answer as string[])[i] : undefined;
+          const ok = !!b && given !== undefined && checkQuestion(b, given);
+          return (
+            <span key={id} className="block text-xs">
+              {ok ? "✅" : given !== undefined ? "❌" : i === ((resultRec?.answer as string[] | undefined)?.length ?? 0) ? "🔔" : "·"} {b?.text} → <b>{b?.answer}</b>
+              {given !== undefined && !ok ? <i> (you: “{given}”)</i> : null}
+            </span>
+          );
+        })}
+      </span>
+    ) : null;
   const modalOpen = (!!resultSector || (!!sector && !curDone && qOpen)) && !letterOpen;
   const tableStatus = over
     ? experts >= WIN_SCORE
@@ -451,6 +574,7 @@ export default function Mission() {
                 angle={topAngle}
                 disabled={over || (!!current && !curDone)}
                 isTest={api.isTest}
+                forceIndex={forceIndex}
                 onSpinEnd={onSpinEnd}
               />
               <p className="text-sm text-center" style={{ fontFamily: SERIF }} data-testid="table-status" data-over={over ? "1" : "0"}>
@@ -574,7 +698,8 @@ export default function Mission() {
         >
           <div className="flex flex-col min-w-0 flex-1 text-xs" style={{ fontFamily: TYPE }}>
             <span className="truncate">
-              {sector.icon} {sector.label} {remaining !== null && `· ${remaining > 0 ? fmtClock(remaining) : "🔔"}`}
+              {sector.icon} {sector.label}{" "}
+              {remaining !== null && `· ${remaining > grace ? fmtClock(remaining - grace) : remaining > 0 ? `ОТВЕТ! ${Math.ceil(remaining)}` : "🔔"}`}
             </span>
             {sector.kind === "box" && (
               <span className="truncate opacity-80" data-testid="carrying">
@@ -619,17 +744,26 @@ export default function Mission() {
               style={{ ...paperBg, color: INK }}
               data-testid="question-modal"
               data-sector={resultSector?.id ?? sector?.id}
+              data-question={resultSector ? undefined : (question?.id ?? blitzQ?.id)}
             >
               {resultSector ? (
                 <>
                   <ResultBanner
                     experts={!records[resultSector.id]?.viewers}
-                    answer={resultQuestion?.answer ?? (resultSector.kind === "box" ? BLACK_BOX.answer : BLITZ.map((b) => b.answer).join(" · "))}
-                    comment={resultQuestion?.comment ?? (resultSector.kind === "box" ? BLACK_BOX.comment : "Three for three. The tutor approves.")}
+                    heading={blitzLost ? "📺 Блиц проигран! The viewers take the point." : resultSector.kind === "blitz" ? "⚡🦉 Блиц взят! Three for three." : undefined}
+                    answer={resultQuestion?.answer ?? (resultSector.kind === "box" ? BLACK_BOX.answer : blitzReview)}
+                    comment={
+                      resultQuestion?.comment ??
+                      (resultSector.kind === "box"
+                        ? BLACK_BOX.comment
+                        : blitzLost
+                          ? "ЧГК blitz rules: all three or nothing. Next game, the blitz draws three new ones."
+                          : "Three for three in twenty-second bursts. The tutor approves.")
+                    }
                   />
-                  {resultQuestion && MEMORIES[resultQuestion.memoryIndex] && (
+                  {resultEnvelope && MEMORIES[resultEnvelope.memoryIndex] && (
                     <div className="flex items-center gap-3 rounded-lg p-2" style={{ background: "rgba(255,255,255,.55)" }}>
-                      <PostStamp m={MEMORIES[resultQuestion.memoryIndex]} size={44} />
+                      <PostStamp m={MEMORIES[resultEnvelope.memoryIndex]} size={44} />
                       <p className="text-sm font-bold" style={{ fontFamily: SERIF }}>
                         ✉️ The envelope opens — a postcard with no city, only a postmark. It waits for you in the 🗺️ Atlas.
                       </p>
@@ -660,33 +794,56 @@ export default function Mission() {
                 <>
                   <QuestionHeader
                     sector={sector}
-                    sub={sector.kind === "blitz" ? `${blitzStep + 1}/${BLITZ.length}` : undefined}
+                    sub={isBlitz ? `${blitzStep + 1}/${BLITZ_SIZE}` : envelope && question ? THEME_LABEL[question.theme] : undefined}
                     remaining={remaining}
                     seconds={seconds}
+                    grace={grace}
                     onClose={() => setQOpen(false)}
                   />
+                  <RuleLine kind={sector.kind} decided={decided} />
+                  {!isBlitz && remaining !== null && remaining <= GRACE_SECONDS && remaining > 0 && (
+                    <motion.p
+                      initial={{ scale: 0.8 }}
+                      animate={{ scale: 1 }}
+                      className="text-center font-black italic text-lg"
+                      style={{ fontFamily: SERIF, color: TERRACOTTA }}
+                      data-testid="answer-call"
+                    >
+                      🔔 Время! Ответ! — {sector.kind === "box" ? "put your object in the box" : "type your final answer"} now.
+                    </motion.p>
+                  )}
                   {sector.kind === "envelope" && question && (
                     <>
                       <QuestionText text={question.text} />
-                      {curRec?.viewers && <ViewersBadge />}
-                      {wrongs > 0 && (
+                      {decided && <ViewersBadge prize="its postcard" />}
+                      {(wrongs > 0 || api.hintLevel >= 2) && (
                         <p className="text-xs italic" style={{ fontFamily: SERIF }} data-testid="nudge">
                           🦉 {question.nudge}
+                          {api.hintLevel >= 3 && <b className="not-italic tracking-wider"> · {maskAnswer(question.answer)}</b>}
                         </p>
                       )}
-                      <AnswerBox value={input} onChange={setInput} onSubmit={answerMain} />
+                      <AnswerBox
+                        value={input}
+                        onChange={setInput}
+                        onSubmit={answerMain}
+                        locked={timeUp}
+                        label={!decided && remaining !== null && remaining <= GRACE_SECONDS ? "Ответ!" : "Answer"}
+                      />
                     </>
                   )}
-                  {sector.kind === "blitz" && (
+                  {isBlitz && blitzQ && (
                     <>
-                      <div className="flex gap-1">
-                        {BLITZ.map((_, i) => (
-                          <span key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i < blitzDraft.length ? TEAL : i === blitzStep ? "#e0b85a" : INK + "22" }} />
+                      <div className="flex gap-1" data-testid="blitz-progress" data-step={blitzStep}>
+                        {Array.from({ length: BLITZ_SIZE }, (_, i) => (
+                          <span
+                            key={i}
+                            className="h-1.5 flex-1 rounded-full"
+                            style={{ background: i < blitzAnswers.length ? TEAL : i === blitzStep ? "#e0b85a" : INK + "22" }}
+                          />
                         ))}
                       </div>
-                      <QuestionText text={BLITZ[blitzStep].text} />
-                      {curRec?.viewers && <ViewersBadge />}
-                      <AnswerBox value={input} onChange={setInput} onSubmit={answerBlitz} placeholder="One word, quickly!" />
+                      <QuestionText key={blitzQ.id} text={blitzQ.text} />
+                      <AnswerBox value={input} onChange={setInput} onSubmit={answerBlitz} placeholder="One answer — make it count!" locked={timeUp || decided} />
                     </>
                   )}
                   {sector.kind === "box" && (
@@ -695,8 +852,8 @@ export default function Mission() {
                         ⬛
                       </div>
                       <QuestionText text={BLACK_BOX.text} />
-                      {curRec?.viewers && <ViewersBadge />}
-                      {wrongs > 0 && (
+                      {decided && <ViewersBadge prize="the sector" />}
+                      {(wrongs > 0 || api.hintLevel >= 2) && (
                         <p className="text-xs italic" style={{ fontFamily: SERIF }} data-testid="nudge">
                           🦉 {BLACK_BOX.nudge}
                         </p>
@@ -714,7 +871,7 @@ export default function Mission() {
                         >
                           🔍 Search the flat
                         </button>
-                        {carrying && (
+                        {carrying && !timeUp && (
                           <button
                             type="button"
                             onClick={putInBox}

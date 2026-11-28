@@ -31,14 +31,14 @@ export function ManualCodeEntry() {
           onChange={(e) => setCode(e.target.value.toUpperCase())}
           onKeyDown={(e) => e.key === "Enter" && submit()}
           placeholder="OLYA-XXXXXX"
-          className="flex-1 min-w-0 bg-black/50 border border-white/20 rounded px-3 py-2 font-mono tracking-widest uppercase"
+          className="input flex-1 min-w-0 px-3 py-2 font-mono tracking-widest uppercase"
           data-testid="manual-code"
         />
-        <button className="px-3 py-2 rounded bg-white text-black font-bold" onClick={submit} data-testid="manual-code-submit">
+        <button className="btn btn-primary !px-3 !py-2" onClick={submit} data-testid="manual-code-submit">
           Register
         </button>
       </div>
-      {msg && <p className={`mt-1 text-xs ${msg.ok ? "text-emerald-300" : "text-red-300"}`}>{msg.text}</p>}
+      {msg && <p className={`mt-1 text-xs ${msg.ok ? "text-verdigris" : "text-stamp"}`}>{msg.text}</p>}
     </div>
   );
 }

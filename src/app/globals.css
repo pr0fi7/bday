@@ -1,57 +1,205 @@
 @import "tailwindcss";
 
+/*
+ * ART DIRECTION — "The State Archive of One Person" (see docs/ART_DIRECTION.md)
+ * Warm ink & parchment, brass, rubber-stamp red, verdigris, amber CRT phosphor.
+ * Fonts are bundled locally via @fontsource (imported in app/layout.tsx) — fully offline.
+ */
 :root {
-  --font-geist-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-geist-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --background: #07090d;
-  --foreground: #e8ecf1;
+  --ink: #15110c;
+  --ink-2: #1e1912;
+  --ink-3: #2a231a;
+  --line: rgba(236, 225, 200, 0.13);
+  --line-strong: rgba(236, 225, 200, 0.28);
+  --paper: #efe5cf;
+  --paper-2: #e0d2b4;
+  --paper-ink: #2a2117;
+  --fg: #ece2cc;
+  --fg-muted: #b3a68d;
+  --fg-faint: #7c715e;
+  --brass: #d4a93a;
+  --brass-2: #a77f22;
+  --stamp: #cf4a32;
+  --verdigris: #6fb3a0;
+  --phosphor: #f5b754;
+  --lapis: #3b5ea8;
+
+  --ff-display: "Fraunces Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --ff-body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --ff-label: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ff-crt: "VT323", "IBM Plex Mono", ui-monospace, monospace;
+  --ff-pixel: "Silkscreen", "VT323", ui-monospace, monospace;
+
+  /* legacy names kept for older code */
+  --font-geist-sans: var(--ff-body);
+  --font-geist-mono: var(--ff-label);
+  --background: var(--ink);
+  --foreground: var(--fg);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--ink);
+  --color-foreground: var(--fg);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-paper-ink: var(--paper-ink);
+  --color-fg: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-faint: var(--fg-faint);
+  --color-brass: var(--brass);
+  --color-stamp: var(--stamp);
+  --color-verdigris: var(--verdigris);
+  --color-phosphor: var(--phosphor);
+  --color-lapis: var(--lapis);
+  --font-sans: var(--ff-body);
+  --font-serif: var(--ff-display);
+  --font-mono: var(--ff-label);
+  --font-display: var(--ff-display);
+  --font-crt: var(--ff-crt);
+  --font-pixel: var(--ff-pixel);
 }
 
-html, body { background: var(--background); color: var(--foreground); }
-body { font-family: var(--font-geist-sans), system-ui, sans-serif; overscroll-behavior: none; }
+html, body { background: var(--ink); color: var(--fg); }
+body {
+  font-family: var(--ff-body);
+  overscroll-behavior: none;
+  font-feature-settings: "ss02";
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--brass); color: var(--ink); }
 
+@layer components {
+/* ---------- surfaces ---------- */
 .bg-archive {
-  background:
-    radial-gradient(1200px 600px at 10% -10%, rgba(0, 91, 187, 0.18), transparent 60%),
-    radial-gradient(900px 500px at 110% 10%, rgba(255, 213, 0, 0.08), transparent 60%),
-    repeating-linear-gradient(0deg, rgba(255,255,255,0.015) 0 1px, transparent 1px 3px),
-    #07090d;
+  background-color: var(--ink);
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% -10%, rgba(212, 169, 58, 0.08), transparent 70%),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.93 0 0 0 0 0.88 0 0 0 0 0.78 0 0 0 .055 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
-.crt-lines { background: repeating-linear-gradient(0deg, rgba(255,255,255,0.08) 0 1px, transparent 1px 3px); }
+.crt-lines { background: repeating-linear-gradient(0deg, rgba(245, 183, 84, 0.07) 0 1px, transparent 1px 3px); }
+
+/* Archive folder: flat ink surface, hairline rule, printed (hard) shadow. */
 .classified-card {
   position: relative;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(20,24,32,0.95), rgba(10,12,16,0.95));
-  border: 1px solid rgba(255,255,255,0.12);
-  box-shadow: 0 20px 60px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.05);
+  border-radius: 3px;
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.35);
 }
+/* Parchment document (dossiers, captions, letters). */
+.paper {
+  position: relative;
+  color: var(--paper-ink);
+  background-color: var(--paper);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.33 0 0 0 0 0.18 0 0 0 .09 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  border-radius: 2px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.4) inset, 6px 6px 0 rgba(0, 0, 0, 0.4);
+}
+/* Amber CRT panel (the archivist's voice). */
+.crt {
+  position: relative;
+  background: #17120a;
+  border: 1px solid rgba(245, 183, 84, 0.25);
+  border-radius: 6px;
+  color: var(--phosphor);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.6);
+}
+.crt::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px);
+}
+/* Double ledger rule */
+.rule { border: 0; height: 4px; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line); }
+
+/* ---------- type ---------- */
+.font-display { font-variation-settings: "SOFT" 30, "WONK" 0; }
+.display-title {
+  font-family: var(--ff-display);
+  font-weight: 650;
+  font-variation-settings: "SOFT" 30, "WONK" 1, "opsz" 144;
+  letter-spacing: -0.012em;
+  line-height: 1.02;
+}
+.label {
+  font-family: var(--ff-label);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  font-family: var(--ff-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  border-radius: 3px; padding: 0.7rem 1.1rem; font-size: 0.9rem;
+  border: 1px solid transparent; transition: transform 0.08s, box-shadow 0.08s, background 0.15s;
+  cursor: pointer;
+}
+.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5) !important; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary { background: var(--brass); color: var(--ink); box-shadow: 3px 3px 0 #000; border-color: #000; }
+.btn-primary:hover { background: #e1b84a; }
+.btn-ghost { background: transparent; color: var(--fg); border-color: var(--line-strong); }
+.btn-ghost:hover { background: rgba(236, 225, 200, 0.06); }
+.btn-stamp { background: var(--stamp); color: #fff4e6; box-shadow: 3px 3px 0 #000; border-color: #000; }
+.input {
+  background: #0f0c08; border: 1px solid var(--line-strong); border-radius: 3px; color: var(--fg);
+  outline: none;
+}
+.input:focus { border-color: var(--brass); box-shadow: 0 0 0 2px rgba(212, 169, 58, 0.25); }
+
+/* ---------- archive bits ---------- */
 .fragment-tile {
-  width: 110px; height: 110px; border: 4px solid; border-radius: 16px;
+  width: 110px; height: 110px; border: 3px solid; border-radius: 4px;
   display: flex; align-items: center; justify-content: center;
-  font-family: var(--font-geist-mono), monospace; font-size: 72px; font-weight: 900;
-  background: rgba(255,255,255,0.03);
-  text-shadow: 0 0 24px currentColor;
+  font-family: var(--ff-display); font-size: 72px; font-weight: 700;
+  font-variation-settings: "opsz" 144, "SOFT" 0;
+  background: #0f0c08;
+  box-shadow: inset 0 0 0 4px #0f0c08, inset 0 0 0 5px currentColor, 5px 5px 0 rgba(0, 0, 0, 0.45);
 }
+/* Misregistered print (replaces the old RGB glitch). */
 .glitch { position: relative; }
 .glitch::before, .glitch::after {
-  content: attr(data-text); position: absolute; inset: 0; overflow: hidden;
+  content: attr(data-text); position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen;
 }
-.glitch::before { color: #0ff; transform: translate(-2px, 0); clip-path: inset(0 0 55% 0); animation: glitch 2.5s infinite steps(2); opacity: .7 }
-.glitch::after { color: #f0f; transform: translate(2px, 0); clip-path: inset(55% 0 0 0); animation: glitch 3.1s infinite steps(2) reverse; opacity: .7 }
-@keyframes glitch {
-  0%, 92% { transform: translate(0,0) }
-  93% { transform: translate(-3px, 1px) }
-  96% { transform: translate(3px, -1px) }
-  100% { transform: translate(0,0) }
-}
+.glitch::before { color: rgba(207, 74, 50, 0.55); transform: translate(-1.5px, 0.5px); }
+.glitch::after { color: rgba(59, 94, 168, 0.5); transform: translate(1.5px, -0.5px); }
+
 .stamp {
-  display: inline-block; border: 3px solid currentColor; padding: 2px 10px; transform: rotate(-6deg);
-  font-family: var(--font-geist-mono), monospace; font-weight: 900; letter-spacing: .15em; text-transform: uppercase;
+  display: inline-block; border: 2.5px solid currentColor; border-radius: 3px; padding: 1px 9px; transform: rotate(-5deg);
+  font-family: var(--ff-label); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  box-shadow: inset 0 0 0 1.5px transparent, inset 0 0 0 3px currentColor;
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 2.1'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='90' height='90'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 2.1'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+.redact { background: #0b0907; color: transparent; border-radius: 1px; }
+.pixelated { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+/* museum frame for the classical painting */
+.gilt-frame {
+  position: relative;
+  padding: 10px;
+  background: linear-gradient(135deg, #8a6a24, #e2c06a 30%, #9b7728 55%, #d9b45c 80%, #6f5219);
+  box-shadow: 0 0 0 1px #000, 0 0 0 5px #241b10, 0 0 0 6px #000, 10px 12px 0 6px rgba(0, 0, 0, 0.45);
+}
+.gilt-frame > .gilt-inner { box-shadow: inset 0 0 0 2px #3b2c12, inset 0 0 24px rgba(0, 0, 0, 0.45); }
+
+}
+
+@keyframes hop { 0%, 100% { transform: translateY(0) } 40% { transform: translateY(-10px) } 70% { transform: translateY(0) } 85% { transform: translateY(-3px) } }
+.hop { animation: hop 0.5s ease-out; }
+@keyframes drift { from { transform: translateX(-20vw) } to { transform: translateX(120vw) } }
+@keyframes bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }

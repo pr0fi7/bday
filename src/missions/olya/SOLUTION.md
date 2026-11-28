@@ -1,7 +1,9 @@
 # OLYA — The Investment Committee · ORGANIZER ONLY
 
 Mandate (ribbon pills): verified ARR ≥ €200k, runway ≥ 9 months, one €100k ticket, ≥ 10% ownership.
-Banner: "2 of the 6 slide numbers are lies" + a `0/2 lies caught` counter.
+Banner: "2 of the 6 SLIDE claims are lies" + a `0/2 lies caught` counter. It is contextual: "Your maths says ✗ …"
+when this tab's calculator fails the mandate, "Busted ⚡ …" once this tab's lie is caught.
+A "❔ How to play" tutorial (5 cards) opens on first BEGIN (never under ?e2e=1).
 
 ## Mechanics
 Each company tab = pitch slide (gold dashed claims) + white RAW DATA cards (billing, bank line chart, burn bar chart)

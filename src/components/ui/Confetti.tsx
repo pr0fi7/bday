@@ -2,7 +2,7 @@
 import { motion } from "framer-motion";
 import { useMemo } from "react";
 
-const COLORS = ["#ffd500", "#005bbb", "#ff4d6d", "#3fa34d", "#00e5ff", "#f4a261", "#9b5de5"];
+const COLORS = ["#d4a93a", "#3b5ea8", "#cf4a32", "#6fb3a0", "#efe5cf", "#e07b39", "#e58fa0"];
 export function Confetti({ count = 70 }: { count?: number }) {
   const bits = useMemo(
     () =>

@@ -6,11 +6,12 @@ import {
   SECTOR_DEG,
   WIN_SCORE,
   angleToSector,
-  isAnswered,
+  isClosed,
   resolveSector,
   sectorAt,
   spinAngle,
   spinDuration,
+  steerOmega,
   type Records,
 } from "../chgk";
 import { SERIF, TERRACOTTA, TEAL, TYPE } from "./theme";
@@ -69,6 +70,7 @@ export function RoundTable({
   angle,
   disabled,
   isTest,
+  forceIndex,
   onSpinEnd,
 }: {
   records: Records;
@@ -77,6 +79,8 @@ export function RoundTable({
   angle: number;
   disabled: boolean;
   isTest: boolean;
+  /** steer this spin onto a sector (the guaranteed Чёрный ящик); the spin still looks natural */
+  forceIndex: number | null;
   onSpinEnd: (r: SpinResult) => void;
 }) {
   const [display, setDisplay] = useState(angle);
@@ -124,12 +128,14 @@ export function RoundTable({
     raf.current = requestAnimationFrame(step);
   };
 
-  const launch = (omega: number, from = display) => {
+  const launch = (flick: number, from = display) => {
     if (!canSpin) return;
     if (isTest) {
-      finish(from);
+      finish(forceIndex !== null ? angleToSector(from, forceIndex) : from);
       return;
     }
+    // a guaranteed sector: adjust the launch speed a little so the top coasts to rest on it
+    const omega = forceIndex !== null ? steerOmega(from, flick, forceIndex, (Math.random() - 0.5) * 36) : flick;
     setSpinning(true);
     const t0 = performance.now();
     const dur = spinDuration(omega);
@@ -220,7 +226,7 @@ export function RoundTable({
           const x = C + RIM * Math.sin(a);
           const y = C - RIM * Math.cos(a);
           const rec = records[s.id];
-          const done = isAnswered(s.id, rec);
+          const done = isClosed(s.id, rec);
           const onTable = s.kind !== "envelope" || found.includes(s.id);
           const pointed = sectorAt(display) === i;
           return (

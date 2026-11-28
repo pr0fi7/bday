@@ -1,6 +1,6 @@
 import type { MissionValidator, ValidationResult } from "@/lib/game-engine/types";
-import { DATES, GOAL_EQUITY, LAST_DAY, MAX_PER_ASSET, START_DAY } from "./data";
-import { simulate, type OrderInput } from "./engine";
+import { BARS, DATES, GOAL_EQUITY, LAST_DAY, LEVERAGES, MAX_PER_ASSET, START_DAY } from "./data";
+import { liqPrice, simulate, type OrderInput } from "./engine";
 import { evaluateRisk } from "./riskdesk";
 
 /** Minimum sessions an abandoned run must have played to count as a genuine failed attempt. */
@@ -31,14 +31,22 @@ export function checkTrade(orders: unknown, claimDay: unknown): ValidationResult
   const sim = simulate(orders as OrderInput[], cd);
   if (sim.errors.length) return fail(`malformed order log — ${sim.errors[0]}`);
   if ((orders as OrderInput[]).some((o) => o.placedDay >= cd)) return fail("order log contains orders placed after the claimed session");
-  // independent re-check of every fill against the caps
-  const entry: Record<string, number> = {};
+  // independent re-check of every fill against the margin cap and the leverage menu
+  const margin: Record<string, number> = {};
   for (const f of sim.fills) {
     if (f.status !== "filled") continue;
-    if (f.order.action === "open") {
-      entry[f.order.symbol] = (entry[f.order.symbol] ?? 0) + (f.notional ?? 0);
-      if (entry[f.order.symbol] > MAX_PER_ASSET + 1e-6) return fail(`per-asset cap violated in ${f.order.symbol}`);
-    } else entry[f.order.symbol] = 0;
+    if (f.kind === "entry" || f.kind === "limit") {
+      const L = f.order.leverage ?? 1;
+      if (!(LEVERAGES as readonly number[]).includes(L)) return fail(`illegal leverage ${L}`);
+      margin[f.order.symbol] = (margin[f.order.symbol] ?? 0) + (f.notional ?? 0) / L;
+      if (margin[f.order.symbol] > MAX_PER_ASSET + 1e-6) return fail(`per-asset margin cap violated in ${f.order.symbol}`);
+    } else if (f.kind !== "bracket" && f.kind !== "cancel") margin[f.order.symbol] = 0;
+  }
+  // no position may survive a close beyond its liquidation price
+  for (const p of Object.values(sim.positions)) {
+    if (!p) continue;
+    const c = BARS[p.symbol][sim.day].close;
+    if (p.side === "long" ? c <= liqPrice(p) : c >= liqPrice(p)) return fail(`${p.symbol} should have been liquidated`);
   }
   if (sim.status === "bust") return fail(`equity fell below the floor on ${DATES[sim.endDay!]}`);
   if (sim.status !== "won" || sim.endDay !== cd)

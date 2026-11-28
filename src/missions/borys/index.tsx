@@ -6,6 +6,7 @@ import { LEVEL_INFO, OBJECTIVE, type Level } from "./engine/data";
 import { planStream, viewAt, type StreamPlan } from "./ui/stream";
 import { NoraBubble, TypingBubble, YouBubble } from "./ui/Bubble";
 import { AuditPanel } from "./ui/AuditPanel";
+import { NAV_IDLE, caretAllows, historyOf, navigate, type HistNav } from "./ui/history";
 
 /** Evidence submitted to the shell — validate.ts replays it from scratch. */
 export interface BorysEvidence {
@@ -33,6 +34,7 @@ export default function Mission() {
   const [flags, setFlags] = useMissionState<{ interrupted?: boolean }>("flags", {});
   const [draft, setDraft] = useMissionState<string>("draft", "");
   const [keyDraft, setKeyDraft] = useState("");
+  const [hnav, setHnav] = useState<HistNav>(NAV_IDLE);
   const [pane, setPane] = useState<"chat" | "audit">("chat");
   const [auditSeen, setAuditSeen] = useState(-1);
   const [anim, setAnim] = useState<Anim | null>(null);
@@ -45,6 +47,7 @@ export default function Mission() {
 
   const r = useMemo(() => replay(transcript), [transcript]);
   const levels = useMemo(() => levelsByEvent(transcript), [transcript]);
+  const history = useMemo(() => historyOf(transcript), [transcript]);
   const st = r.state;
   const level = st.level;
   const accent = ACCENT[level];
@@ -157,6 +160,7 @@ export default function Mission() {
     const t = draft.trim();
     if (!t) return;
     setDraft("");
+    setHnav(NAV_IDLE);
     void push({ k: "msg", t: t.slice(0, MAX_LEN) });
     inputRef.current?.focus();
   };
@@ -329,10 +333,26 @@ export default function Mission() {
                       if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                         e.preventDefault();
                         if (!busy) sendMsg();
+                        return;
+                      }
+                      // Terminal-style history: ↑/↓ only when the caret is on the first/last line.
+                      if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
+                        const dir = e.key === "ArrowUp" ? "up" : "down";
+                        const el = e.currentTarget;
+                        if (!caretAllows(el.value, el.selectionStart, el.selectionEnd, dir)) return;
+                        const res = navigate(history, hnav, draft, dir);
+                        if (!res) return;
+                        e.preventDefault();
+                        setHnav(res.nav);
+                        setDraft(res.value);
+                        requestAnimationFrame(() => {
+                          const t = inputRef.current;
+                          if (t) t.setSelectionRange(t.value.length, t.value.length);
+                        });
                       }
                     }}
-                    placeholder="Message NORA…"
-                    title="Enter = send · Shift+Enter = new line"
+                    placeholder={history.length ? "Message NORA…   (↑ history)" : "Message NORA…"}
+                    title="Enter = send · Shift+Enter = new line · ↑/↓ = previous messages"
                     className="flex-1 min-w-0 resize-none rounded-lg bg-white/[0.04] border border-white/15 focus:border-[color:var(--acc)] outline-none px-3 py-2.5 text-[16px] sm:text-sm text-emerald-50 placeholder:text-white/30"
                   />
                   <button

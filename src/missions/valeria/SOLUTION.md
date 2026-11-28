@@ -22,6 +22,12 @@ Layer bottom → top: **Butter pastry → Apples, Cinnamon, Sugar (any order) �
 Oven **170–200 °C** (riddle: "half-turn" = 180) and **35–55 min** (three quarters of an hour = 45).
 Decoys: salt ("white sand — never from the sea"), onion, wasabi. Every failure has a funny verdict and empties the dish.
 
+## Bridge card (between II and III)
+A warm, sincere card from the birthday person (text in `bridge.ts` → `BRIDGE`, editable; the stage III goal line is
+`RAVEN_GOAL` in the same file): "I value your emotional intelligence…", then why the letter: the dragon isn't evil, it's hurt
+(never invited to the buffet); swords and snacks won't work; a clear letter will — feeling, why, wish, no blame.
+Press **Write to the dragon ✒️** (`bridge-continue`).
+
 ## III. Send a raven (~1–2 min)
 Write a clear message: **a named feeling + why + what you'd like, no blame**. Example:
 > I feel sad because the dessert buffet vanished right before our party. I'd like you to bring it back and join us.
@@ -33,5 +39,9 @@ Offline checker (≥ 6 words): a feeling word with first person (I/me/we…; als
 If Claude is enabled, a letter the offline reader accepts is never rejected because of the AI. With ANTHROPIC_API_KEY set,
 Claude classifies the letter into the same schema (`/api/valeria/raven`) and writes the dragon's reply.
 Snack bribes (button in the header, or mentioning Nutella/Bueno) never work — comic relief only.
+The snack button serves lines from a 75-line pool (`snacks.ts`, stage-aware, no-repeat shuffle persisted per run;
+lines only recycle after all that fit the stage were used). With ANTHROPIC_API_KEY, `/api/valeria/snack` asks Claude
+for a brand-new line in the same logic (given the snack, stage and last 5 lines; rejected if > 200 chars, too similar,
+or if it claims the bribe worked) — pool line on any failure. Never in e2e.
 
 Then press **Claim the dessert buffet**.

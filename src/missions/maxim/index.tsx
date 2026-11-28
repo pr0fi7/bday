@@ -10,6 +10,45 @@ import { Scoreboard } from "./ui/Meeple";
 import { Talk, type ChatLine } from "./ui/Talk";
 import { Table } from "./ui/Table";
 import { Vote, type VoteStage } from "./ui/Vote";
+import { Tutorial, type TutorialStep } from "@/components/game/Tutorial";
+
+const TUTORIAL: TutorialStep[] = [
+  {
+    icon: "🎯",
+    title: "Your objective",
+    body: "Pass ONE motion that saves Kino Zirka: ♿ step-free on every floor, budget ≤ €100k, and at least 3 of the 4 groups voting YES.",
+  },
+  {
+    icon: "🧰",
+    title: "Your tools",
+    body: (
+      <>
+        Top bar: 💰 budget, ♿ legal check, and one approval meter per group — past the white tick they say <b>YES</b>. Tabs: 🗣 <b>Talk</b> to the
+        groups, 🎲 <b>Deal</b> to build the package, 🗳 <b>Vote</b>.
+      </>
+    ),
+  },
+  {
+    icon: "▶",
+    title: "How to play",
+    body: (
+      <>
+        🗣 Their loud demand is just a <i>position</i>. Ask <b>why</b> (type anything) until they reveal their real need → you win a free{" "}
+        <b>deal token</b>. Then in 🎲 Deal, tap options on the cards (cost €) and drag deal tokens (free) into the agreement.
+      </>
+    ),
+  },
+  {
+    icon: "🏆",
+    title: "How you win",
+    body: "When ♿ is ✓, the budget fits and the scoreboard shows 3/4 YES or better, hit 🔨 Put it to the vote, answer one heckler, and collect the AYEs.",
+  },
+  {
+    icon: "💡",
+    title: "Tip",
+    body: "Buying every group its loud demand blows the budget. Free deal tokens win votes cheaply — and leave some slack, councils love surprises.",
+  },
+];
 
 type Tab = "talk" | "table" | "vote";
 const TABS: { id: Tab; label: string }[] = [
@@ -279,6 +318,8 @@ export default function Mission() {
             />
           )}
         </div>
+
+        <Tutorial steps={TUTORIAL} title="Council of Nine · how to play" />
 
         <AnimatePresence>
           {newsOpen && (

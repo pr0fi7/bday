@@ -34,10 +34,24 @@ export const SYMBOL_NAMES: Record<Sym, string> = {
 /** Replay starts after the close of 2025-03-03 (index 19): 20 sessions of history visible. */
 export const START_DAY = DATES.indexOf("2025-03-03");
 export const START_EQUITY = 10_000;
-export const GOAL_EQUITY = 11_000;
-export const FLOOR_EQUITY = 8_000;
-/** Max entry notional per asset = 40% of STARTING equity. */
+export const GOAL_EQUITY = 12_500;
+export const FLOOR_EQUITY = 8_500;
+/** Max MARGIN committed per asset = 40% of STARTING equity (notional = margin × leverage). */
 export const MAX_PER_ASSET = 0.4 * START_EQUITY;
+/** Selectable leverage per position. */
+export const LEVERAGES = [1, 2, 3, 5] as const;
+export type Leverage = (typeof LEVERAGES)[number];
+/**
+ * Isolated margin: maintenance margin = 50% of the position's initial margin.
+ * A position is liquidated when its losses eat half of its margin
+ * (5× → a 10% adverse move, 3× → 16.7%, 2× → 25%, 1× → 50%).
+ */
+export const MAINT_RATIO = 0.5;
+/** Financing on the BORROWED part of a position (notional − margin): 6% a year, charged per session at the close. */
+export const FIN_RATE_ANNUAL = 0.06;
+export const FIN_RATE_DAILY = FIN_RATE_ANNUAL / 252;
+/** Fibonacci retracement levels for the drawing tool. */
+export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const;
 export const MIN_ORDER = 100;
 /** Fee charged on every fill: 0.1% of traded notional. */
 export const FEE_RATE = 0.001;

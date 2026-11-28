@@ -3,10 +3,13 @@ import Link from "next/link";
 import { FRIEND_IDS } from "@/lib/game-engine/types";
 import { FRIENDS } from "@/content/friends";
 import { useGame } from "@/lib/persistence/store";
-import { Avatar } from "@/components/media/MediaSlot";
 import { SyncBadge } from "@/components/ui/SyncBadge";
 import { ManualCodeEntry } from "@/components/game/ManualCodeEntry";
 import { useHydrated } from "@/lib/useHydrated";
+import { FRIEND_SPRITES } from "@/components/pixel/friendSprites";
+import { SpriteToy } from "@/components/pixel/SpriteToy";
+import { Archivist } from "@/components/pixel/Archivist";
+import { exhibitSize } from "@/components/pixel/Pixel";
 
 export default function PlayerHub() {
   const hydrated = useHydrated();
@@ -14,57 +17,82 @@ export default function PlayerHub() {
   const n = Object.keys(completed).length;
   if (!hydrated) return <main className="min-h-screen bg-archive" />;
   return (
-    <main className="min-h-screen bg-archive text-white p-4 sm:p-8">
+    <main className="min-h-screen bg-archive text-fg p-4 sm:p-8 overflow-x-hidden">
       <div className="max-w-5xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link href="/" className="font-mono text-xs text-white/50">← ARCHIVE ENTRANCE</Link>
+          <Link href="/" className="font-mono text-xs tracking-wider text-muted hover:text-fg">← ARCHIVE ENTRANCE</Link>
           <SyncBadge />
         </div>
-        <h1 className="text-3xl sm:text-4xl font-black mt-4">Choose your file, suspect.</h1>
-        <p className="text-white/60 mt-1">
+        <div className="mt-6 flex items-end justify-between gap-4">
+          <div>
+            <div className="label text-stamp">Card catalogue · suspects</div>
+            <h1 className="display-title text-4xl sm:text-5xl mt-2">
+              Choose your file, <span className="italic text-brass">suspect.</span>
+            </h1>
+          </div>
+          <div className="hidden sm:block"><Archivist side="left" /></div>
+        </div>
+        <p className="text-muted mt-3 max-w-2xl">
           Each of you has one mission. Friends may assist (the AI calls this &ldquo;collusion&rdquo; and allows it). {n}/9 fragments recovered.
         </p>
-        <div className="mt-2 h-2 rounded bg-white/10 overflow-hidden">
-          <div className="h-full bg-gradient-to-r from-[#005bbb] to-[#ffd500] transition-all" style={{ width: `${(n / 9) * 100}%` }} />
+        <div className="mt-3 grid grid-cols-9 gap-1" aria-hidden>
+          {FRIEND_IDS.map((id, i) => (
+            <div key={id} className="h-2 transition-colors" style={{ background: i < n ? "var(--brass)" : "rgba(236,225,200,0.1)" }} />
+          ))}
         </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-6">
-          {FRIEND_IDS.map((id) => {
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-7">
+          {FRIEND_IDS.map((id, i) => {
             const f = FRIENDS[id];
+            const s = FRIEND_SPRITES[id];
             const done = !!completed[id];
             return (
               <Link
                 key={id}
                 href={`/mission/${id}`}
-                className="classified-card p-4 flex gap-3 items-center hover:translate-y-[-2px] transition"
+                className="group classified-card flex flex-col hover:-translate-y-0.5 hover:border-[var(--line-strong)] transition"
                 style={{ borderColor: done ? f.accent : undefined }}
                 data-testid={`mission-card-${id}`}
               >
-                <Avatar id={id} name={f.name} accent={f.accent} emoji={f.emoji} size={56} />
-                <div className="min-w-0">
-                  <div className="font-mono text-[10px] tracking-widest text-white/40">SUSPECT: {f.name.toUpperCase()}</div>
-                  <div className="font-bold truncate">{f.missionTitle}</div>
-                  <div className="text-xs text-white/50 line-clamp-2">{f.missionTagline}</div>
-                  <div className="mt-1">
-                    {done ? (
-                      <span className="stamp text-emerald-400 text-[10px]">RECOVERED</span>
-                    ) : (
-                      <span className="font-mono text-[10px] text-red-300">● RECORD CORRUPTED</span>
-                    )}
+                <div className="flex items-center justify-between px-3 pt-2 font-mono text-[10px] tracking-[0.18em] text-faint">
+                  <span>FILE No. {String(i + 1).padStart(2, "0")}</span>
+                  <span className="uppercase truncate ml-2">{f.name}</span>
+                </div>
+                <div className="flex gap-3 items-center p-3 pt-2">
+                  <div
+                    className="w-[76px] h-[76px] shrink-0 grid place-items-center rounded-[2px]"
+                    style={{ background: `color-mix(in srgb, ${f.accent} ${done ? 22 : 10}%, #120e09)`, boxShadow: `inset 0 0 0 1px ${f.accent}55` }}
+                  >
+                    <SpriteToy sprite={s.emblem} size={exhibitSize(s.emblem, 46)} quip={s.quip} bubbleSide="bottom" />
                   </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-lg font-semibold leading-tight">{f.missionTitle}</div>
+                    <div className="text-[13px] text-muted line-clamp-2 mt-0.5 leading-snug">{f.missionTagline}</div>
+                  </div>
+                </div>
+                <div className="mt-auto flex items-center justify-between border-t border-[var(--line)] px-3 py-2">
+                  {done ? (
+                    <span className="stamp text-verdigris text-[10px]">Recovered</span>
+                  ) : (
+                    <span className="font-mono text-[11px] text-stamp">● record corrupted</span>
+                  )}
+                  <span className="font-mono text-[11px] text-faint group-hover:text-brass transition">OPEN FILE →</span>
                 </div>
               </Link>
             );
           })}
         </div>
-        <div className="classified-card p-4 mt-6 max-w-lg">
-          <div className="font-mono text-xs text-white/50 mb-2">GOT A COMPLETION CODE FROM ANOTHER DEVICE?</div>
+
+        <div className="classified-card p-4 mt-7 max-w-lg">
+          <div className="label mb-2">Got a completion code from another device?</div>
           <ManualCodeEntry />
         </div>
         {n === 9 && (
-          <Link href="/finale" className="block mt-6 text-center py-4 rounded-xl bg-[#ffd500] text-black font-black text-xl" data-testid="go-finale">
-            ALL FRAGMENTS RECOVERED → OPEN THE ARCHIVE
+          <Link href="/finale" className="btn btn-primary w-full mt-6 !py-4 !text-lg" data-testid="go-finale">
+            All fragments recovered → open the archive
           </Link>
         )}
+        <div className="sm:hidden mt-8"><Archivist /></div>
       </div>
     </main>
   );

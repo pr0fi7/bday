@@ -42,14 +42,14 @@ export function FragmentBoard({ big = false }: { big?: boolean }) {
       <div className="grid grid-cols-[auto_repeat(3,auto)] gap-2 justify-center items-center">
         <div />
         {[1, 2, 3].map((c) => (
-          <div key={c} className="text-center font-mono text-xs text-white/40">COL {c}</div>
+          <div key={c} className="text-center font-mono text-[10px] tracking-[0.15em] text-faint">COL {c}</div>
         ))}
         {[1, 2, 3].map((r) => (
           <FragmentRow key={r} r={r} size={size} cellOwner={cellOwner} selected={selected} onCell={(c) => selected && tryPlace(selected, r, c)} onDropTile={(id, c) => tryPlace(id, r, c)} />
         ))}
       </div>
       <div className="mt-4">
-        <div className="font-mono text-xs text-white/50 text-center">
+        <div className="label !text-[10px] text-center">
           {tray.length ? "RECOVERED FRAGMENTS — select one, then click its cell" : placed.length === 9 ? "ALL FRAGMENTS FILED" : "Waiting for fragments…"}
         </div>
         <div className="mt-2 flex flex-wrap gap-2 justify-center">
@@ -59,16 +59,16 @@ export function FragmentBoard({ big = false }: { big?: boolean }) {
               draggable
               onDragStart={(e) => e.dataTransfer.setData("text/plain", id)}
               onClick={() => setSelected(selected === id ? null : id)}
-              className={`rounded-lg border-2 px-3 py-2 flex items-center gap-2 transition ${selected === id ? "scale-110 bg-white/10" : ""}`}
+              className={`rounded-[3px] border-2 bg-[#120e09] px-3 py-2 flex items-center gap-2 transition shadow-[3px_3px_0_rgba(0,0,0,.45)] ${selected === id ? "-translate-y-1 bg-ink-3" : ""}`}
               style={{ borderColor: FRIENDS[id].accent }}
               data-testid={`tray-${id}`}
             >
-              <span className="font-mono font-black text-2xl" style={{ color: FRIENDS[id].accent }}>{completed[id]!.fragment}</span>
-              <span className="text-xs text-white/70">{FRIENDS[id].name}</span>
+              <span className="font-display font-bold text-2xl" style={{ color: FRIENDS[id].accent }}>{completed[id]!.fragment}</span>
+              <span className="text-xs text-muted">{FRIENDS[id].name}</span>
             </button>
           ))}
         </div>
-        {error && <p className="mt-2 text-center text-red-300 font-mono text-xs">{error}</p>}
+        {error && <p className="mt-2 text-center text-stamp font-mono text-xs">{error}</p>}
       </div>
     </div>
   );
@@ -92,7 +92,7 @@ function FragmentRow({
   const completed = useGame((s) => s.completed);
   return (
     <>
-      <div className="font-mono text-xs text-white/40 pr-1">ROW {r}</div>
+      <div className="font-mono text-[10px] tracking-[0.15em] text-faint pr-1">ROW {r}</div>
       {[1, 2, 3].map((c) => {
         const owner = cellOwner(r, c);
         return (
@@ -105,8 +105,8 @@ function FragmentRow({
               const id = e.dataTransfer.getData("text/plain") as FriendId;
               if (id) onDropTile(id, c);
             }}
-            className={`${size} rounded-xl border-2 flex items-center justify-center font-mono font-black ${owner ? "" : selected ? "border-dashed border-white/50 animate-pulse" : "border-white/10"}`}
-            style={owner ? { borderColor: FRIENDS[owner].accent, color: FRIENDS[owner].accent, textShadow: `0 0 18px ${FRIENDS[owner].accent}` } : {}}
+            className={`${size} rounded-[3px] border-2 flex items-center justify-center font-display font-bold bg-[#100c08] ${owner ? "shadow-[inset_0_0_0_3px_#100c08,inset_0_0_0_4px_currentColor]" : selected ? "border-dashed border-brass/60 animate-pulse" : "border-[var(--line)]"}`}
+            style={owner ? { borderColor: FRIENDS[owner].accent, color: FRIENDS[owner].accent } : {}}
             data-testid={`cell-${r}-${c}`}
           >
             {owner ? (
@@ -114,7 +114,7 @@ function FragmentRow({
                 {completed[owner]!.fragment}
               </motion.span>
             ) : (
-              <span className="text-white/10 text-xl">?</span>
+              <span className="text-faint/40 text-xl font-display italic">?</span>
             )}
           </button>
         );

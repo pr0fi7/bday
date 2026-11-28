@@ -62,12 +62,12 @@ export function SongPlayer() {
         onPause={() => setPlaying(false)}
       />
       <div className="flex items-center gap-3">
-        <button className="w-14 h-14 rounded-full bg-[#ffd500] text-black text-2xl font-black shrink-0" onClick={toggle} data-testid="song-toggle">
+        <button className="w-14 h-14 rounded-full bg-brass text-ink text-2xl font-black shrink-0 border border-black shadow-[3px_3px_0_#000] active:translate-y-[2px]" onClick={toggle} data-testid="song-toggle">
           {playing ? "❚❚" : "▶"}
         </button>
         <div className="flex-1 min-w-0">
-          <div className="font-black">The Archive Song</div>
-          <div className="text-xs text-white/50 font-mono">{missing ? "audio file not found — lyrics only" : "finale.mp3"}</div>
+          <div className="font-display text-xl font-semibold">The Archive Song</div>
+          <div className="text-[11px] text-muted font-mono">{missing ? "audio file not found — lyrics only" : "finale.mp3"}</div>
           <input
             type="range"
             min={0}
@@ -79,13 +79,13 @@ export function SongPlayer() {
               setTime(t);
               if (!missing && audio.current) audio.current.currentTime = t;
             }}
-            className="w-full accent-yellow-300"
+            className="w-full accent-[#d4a93a]"
           />
         </div>
       </div>
-      <div ref={box} className="relative mt-3 h-56 overflow-y-auto rounded-lg bg-black/40 p-4 space-y-2 text-center">
+      <div ref={box} className="crt relative mt-3 h-56 overflow-y-auto p-4 space-y-2 text-center">
         {lines.map((l, i) => (
-          <p key={i} data-i={i} className={`transition-all ${i === idx ? "text-2xl font-black text-[#ffd500]" : "text-white/40"}`}>
+          <p key={i} data-i={i} className={`transition-all font-crt ${i === idx ? "text-3xl text-phosphor" : "text-xl text-phosphor/35"}`}>
             {l.text || "♪"}
           </p>
         ))}

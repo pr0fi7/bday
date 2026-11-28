@@ -2,19 +2,40 @@
 import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import {
+  BUDGET,
   DEAL_IDS,
   DEALS,
   dealStatus,
+  evaluateAll,
   GROUPS,
   POLICIES,
   POLICY_IDS,
   policyCost,
+  totalCost,
   type Agreement,
   type DealId,
   type GroupId,
   type PolicyId,
 } from "../model";
 import { Draggable, DropZone } from "./dnd";
+
+/** One-line "what to do now" for the Deal tab, in the tutorial's vocabulary. */
+function nextStep(a: Agreement, newsAck: boolean, available: number, hidden: number): { text: string; ready: boolean } {
+  const funded = POLICY_IDS.filter((p) => a.policies[p]).length;
+  const cost = totalCost(a, newsAck);
+  const yes = Object.values(evaluateAll(a)).filter((v) => v.accepts).length;
+  if (funded === 0) return { text: "🎲 Tap one option per card to fund it (costs €) — watch the meters up top move.", ready: false };
+  if (a.deals.some((d) => dealStatus(a, d) !== "ok")) return { text: "⚠ A deal token in the agreement doesn't fit your options — fix the option or ✕ the token.", ready: false };
+  if (a.policies.access !== "lift") return { text: "♿ is still ✗ — the law wants every public floor step-free.", ready: false };
+  if (cost > BUDGET) return { text: `💰 €${cost}k is over the €${BUDGET}k budget — swap a pricey option for a cheaper one or a free deal token.`, ready: false };
+  if (available > 0) return { text: "✦ You have free deal tokens — drag them (or tap token → tap agreement) into the draft agreement.", ready: false };
+  if (yes < 3)
+    return {
+      text: hidden > 0 ? `👍 Only ${yes}/4 YES. Tweak options, or 🗣 Talk to find more free deal tokens.` : `👍 Only ${yes}/4 YES. Tweak the options until 3 meters pass the white tick.`,
+      ready: false,
+    };
+  return { text: `✅ ♿ ✓ · €${cost}k ✓ · ${yes}/4 YES — put it to the vote!`, ready: true };
+}
 
 export function DealToken({ id, small = false }: { id: DealId; small?: boolean }) {
   const d = DEALS[id];
@@ -99,8 +120,15 @@ export function Table({
   }, [problems]);
   const available = DEAL_IDS.filter((d) => revealed.includes(DEALS[d].owner) && !agreement.deals.includes(d));
   const hidden = DEAL_IDS.filter((d) => !revealed.includes(DEALS[d].owner));
+  const next = nextStep(agreement, newsAck, available.length, hidden.length);
   return (
     <div className="p-3 max-w-4xl mx-auto space-y-3">
+      <p
+        data-testid="deal-next"
+        className={`text-sm text-center rounded-lg px-3 py-1.5 ${next.ready ? "bg-[#4caf50]/20 text-[#c8f7c5] font-bold" : "text-[#f4ecd8]/85"}`}
+      >
+        {next.text}
+      </p>
       <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3">
         {POLICY_IDS.map((id) => (
           <PolicyCard key={id} id={id} agreement={agreement} newsAck={newsAck} onSet={onSet} />
@@ -188,7 +216,7 @@ export function Table({
         type="button"
         data-testid="table-motion"
         onClick={onVote}
-        className="w-full rounded-lg bg-[#e63946] text-white font-black py-3 shadow-[0_4px_0_#7a1c24] active:translate-y-0.5"
+        className={`w-full rounded-lg bg-[#e63946] text-white font-black py-3 shadow-[0_4px_0_#7a1c24] active:translate-y-0.5 ${next.ready ? "ring-4 ring-[#ffd54a] animate-pulse" : ""}`}
       >
         🔨 Put it to the vote
       </button>

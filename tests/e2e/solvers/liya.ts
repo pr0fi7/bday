@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { MEMORIES } from "../../../src/missions/liya/content";
-import { BLACK_BOX, BLITZ, QUESTIONS } from "../../../src/missions/liya/puzzles";
+import { BLACK_BOX, BLITZ_SIZE, ENVELOPES, blitzById, questionById } from "../../../src/missions/liya/puzzles";
 import { envelopeSpot } from "../../../src/missions/liya/apartment";
 import { mapBounds, project, viewSize } from "../../../src/missions/liya/geo";
 import { correctOrder } from "../../../src/missions/liya/timeline";
@@ -11,16 +11,30 @@ async function answer(page: Page, text: string) {
   await page.getByTestId("chgk-answer").click();
 }
 
+/** The drawn question is random: read its id from the card and look the answer up in puzzles.ts. */
+async function drawnQuestion(page: Page) {
+  const id = await page.getByTestId("question-modal").getAttribute("data-question");
+  if (!id) throw new Error("no question id on the card");
+  return id;
+}
+
 /** Spin the top, then play whichever sector the arrow chose. */
 async function playSector(page: Page) {
   await page.getByTestId("spin-top").click();
   const modal = page.getByTestId("question-modal");
   await expect(modal).toBeVisible();
   const id = await modal.getAttribute("data-sector");
-  const q = QUESTIONS.find((x) => x.id === id);
-  if (q) await answer(page, q.accept.map((g) => g[0]).join(" and "));
-  else if (id === "blitz") {
-    for (const b of BLITZ) await answer(page, b.accept[0][0]);
+  if (ENVELOPES.some((e) => e.id === id)) {
+    const q = questionById(await drawnQuestion(page));
+    if (!q) throw new Error("unknown envelope question");
+    await answer(page, q.accept.map((g) => g[0]).join(" and "));
+  } else if (id === "blitz") {
+    for (let i = 0; i < BLITZ_SIZE; i++) {
+      await expect(page.getByTestId("blitz-progress")).toHaveAttribute("data-step", String(i));
+      const b = blitzById(await drawnQuestion(page));
+      if (!b) throw new Error("unknown blitz question");
+      await answer(page, b.accept[0][0]);
+    }
   } else if (id === BLACK_BOX.id) {
     await page.getByTestId("box-search").click();
     await page.getByTestId(`spot-${BLACK_BOX.spot}`).click();
@@ -34,7 +48,7 @@ async function playSector(page: Page) {
 export async function solve(page: Page): Promise<void> {
   // 1. Apartment: follow the dog, find all four envelopes (they land on the round table).
   await page.getByTestId("dog").click();
-  for (const q of QUESTIONS) await page.getByTestId(`spot-${envelopeSpot(q.id).id}`).click();
+  for (const e of ENVELOPES) await page.getByTestId(`spot-${envelopeSpot(e.id).id}`).click();
 
   // 1b. Round table: spin the top and play every sector until the game is over.
   // (closing the game-over card jumps straight to the atlas)

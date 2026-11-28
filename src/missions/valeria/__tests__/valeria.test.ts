@@ -203,3 +203,57 @@ describe("validate", () => {
     expect(validate(e).ok).toBe(false);
   });
 });
+
+describe("snack pool", () => {
+  it("has at least 60 distinct lines", async () => {
+    const { SNACK_POOL } = await import("../snacks");
+    expect(new Set(SNACK_POOL.map((l) => l.text)).size).toBeGreaterThanOrEqual(60);
+    expect(SNACK_POOL.length).toBe(new Set(SNACK_POOL.map((l) => l.text)).size);
+  });
+
+  it("never repeats until every line for the stage was served, and survives a JSON round-trip (reload)", async () => {
+    const { SNACK_POOL, drawSnack, newDeck } = await import("../snacks");
+    const fitting = SNACK_POOL.filter((l) => !l.stage || l.stage === "kitchen").length;
+    let deck = newDeck(42);
+    const seen = new Set<string>();
+    for (let i = 0; i < fitting; i++) {
+      const r = drawSnack(JSON.parse(JSON.stringify(deck)), "kitchen");
+      expect(seen.has(r.line.text)).toBe(false);
+      expect(!r.line.stage || r.line.stage === "kitchen").toBe(true);
+      seen.add(r.line.text);
+      deck = r.deck;
+    }
+    // pool exhausted for this stage → recycles instead of failing
+    const again = drawSnack(deck, "kitchen");
+    expect(seen.has(again.line.text)).toBe(true);
+    expect(again.deck.recent.length).toBe(5);
+  });
+
+  it("only serves friendly lines after the letter", async () => {
+    const { drawSnack, newDeck } = await import("../snacks");
+    let deck = newDeck(7);
+    for (let i = 0; i < 10; i++) {
+      const r = drawSnack(deck, "done");
+      expect(r.line.stage).toBe("done");
+      deck = r.deck;
+    }
+  });
+
+  it("guards AI lines: length, near-repeats, and 'the bribe worked'", async () => {
+    const { acceptAiLine } = await import("../snacks");
+    const recent = ["The dragon snatches the Nutella & Go, dips every stick at once, and keeps sulking."];
+    expect(acceptAiLine("The dragon snatches the Nutella & Go, dips every stick at once, and keeps on sulking.", recent)).toBeNull();
+    expect(acceptAiLine("x".repeat(300), recent)).toBeNull();
+    expect(acceptAiLine(42, recent)).toBeNull();
+    expect(acceptAiLine("The dragon eats the Twix and returns the buffet with a happy little flame.", recent)).toBeNull();
+    expect(acceptAiLine("\"The dragon balances the Twix on its nose, eats it, and files your bribe under 'cute but no'.\"", recent)).toBe(
+      "The dragon balances the Twix on its nose, eats it, and files your bribe under 'cute but no'.",
+    );
+  });
+
+  it("bridge card and stage III goal describe the same letter", async () => {
+    const { BRIDGE, RAVEN_GOAL } = await import("../bridge");
+    expect(BRIDGE.recipe.length).toBe(4);
+    for (const w of ["feeling", "why", "like", "blame"]) expect(RAVEN_GOAL.toLowerCase()).toContain(w);
+  });
+});

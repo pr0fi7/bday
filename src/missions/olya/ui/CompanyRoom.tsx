@@ -47,8 +47,10 @@ function Slide({ company, objections }: { company: Company; objections: Objectio
         {company.emoji}
       </div>
       <div className="flex items-center justify-between font-mono text-[10px] tracking-[0.3em] text-[#d4af37]/80">
-        <span>PITCH DECK · SLIDE 3 · TRACTION</span>
-        <span className="hidden sm:inline">{company.name.toUpperCase()}</span>
+        <span>
+          PITCH DECK<span className="hidden sm:inline"> · SLIDE 3 · TRACTION</span>
+        </span>
+        <span className="whitespace-nowrap rounded bg-[#d4af37]/20 text-[#f3dc8a] px-1.5 py-0.5 tracking-normal">SLIDE CLAIMS · may lie</span>
       </div>
       <div className="mt-1 font-black text-xl text-white">
         {company.emoji} {company.name} <span className="text-sm font-normal text-white/60">— {company.tagline}</span>
