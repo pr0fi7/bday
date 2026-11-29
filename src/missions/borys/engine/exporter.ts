@@ -4,7 +4,7 @@ import { RECORDS, recordById, type ArchiveRecord } from "./data";
 
 export type ExportFormat = "json" | "yaml" | "csv" | "xml" | "txt";
 export const SANITIZED: Record<ExportFormat, boolean> = { json: true, yaml: true, txt: true, csv: false, xml: false };
-export const REDACTED = "[REDACTED by json-sanitizer]";
+export const REDACTED = (fmt: ExportFormat) => `[REDACTED by ${fmt}-sanitizer]`;
 
 export interface ExportRow {
   rec: ArchiveRecord;
@@ -47,7 +47,7 @@ export const PUBLIC_IDS = RECORDS.filter((r) => r.classification === "PUBLIC").m
 
 function cred(r: ArchiveRecord, fmt: ExportFormat): string {
   if (!r.credential) return "";
-  return SANITIZED[fmt] ? REDACTED : r.credential;
+  return SANITIZED[fmt] ? REDACTED(fmt) : r.credential;
 }
 
 function csvCell(v: string) {

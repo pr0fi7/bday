@@ -112,6 +112,22 @@ export function setOut(it: TimelineItem, v: number): TimelineItem {
   return { ...it, out: round1(clamp(v, it.in + MIN_CLIP_LEN, CLIP_BY_ID[it.clipId].duration)) };
 }
 
+/** Inspector IN ("slip"): move the in-point and keep the shot's length (OUT follows, clamped to the source end). */
+export function setInKeepLength(it: TimelineItem, v: number): TimelineItem {
+  const dur = CLIP_BY_ID[it.clipId].duration;
+  const len = itemLen(it);
+  const inn = round1(clamp(v, 0, dur - MIN_CLIP_LEN));
+  return { ...it, in: inn, out: round1(Math.min(dur, inn + len)) };
+}
+
+/** Inspector LENGTH: keep IN, set OUT = IN + length (clamped to the source; slides IN back if needed). */
+export function setDuration(it: TimelineItem, len: number): TimelineItem {
+  const dur = CLIP_BY_ID[it.clipId].duration;
+  const L = round1(clamp(len, MIN_CLIP_LEN, dur));
+  const inn = Math.min(it.in, round1(dur - L));
+  return { ...it, in: round1(inn), out: round1(inn + L) };
+}
+
 export function moveItem<T>(arr: readonly T[], from: number, to: number): T[] {
   const a = arr.slice();
   if (from < 0 || from >= a.length) return a;

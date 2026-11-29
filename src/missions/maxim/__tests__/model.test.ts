@@ -162,6 +162,13 @@ describe("free-form dialogue", () => {
     ];
     for (const [g, q] of yes) expect(ask(g, q, false).reveals, q).toBe(g);
   });
+  it("one honest why-question is enough (bare 'why?' means 'why that demand?')", () => {
+    for (const g of ["residents", "students", "business", "cinema"] as const) {
+      expect(ask(g, "Why?", false).reveals).toBe(g);
+      expect(ask(g, "What is the reason for your demand?", false).reveals).toBe(g);
+      expect(ask(g, "why is the pigeon running?", false).reveals).toBeUndefined();
+    }
+  });
   it("plain position questions and small talk do not reveal", () => {
     expect(ask("residents", "hello!", false).reveals).toBeUndefined();
     expect(ask("residents", "What do you want?", false).reveals).toBeUndefined();
@@ -179,6 +186,9 @@ describe("free-form dialogue", () => {
       expect(c.primes).toBe(true);
       expect(ask(g, "go on, what is it?", false, true).reveals).toBe(g);
       expect(ask(g, "thanks!", false, true).reveals).toBeUndefined();
+      // meaningless filler after a clue no longer unlocks anything (assessment: "ok"/gibberish shortcut)
+      for (const junk of ["ok", "asdf", "lol", "hmm"]) expect(ask(g, junk, false, true).reveals, junk).toBeUndefined();
+      expect(ask(g, "tell me more", false, true).reveals).toBe(g);
     }
     const twoStep: Reveal = { group: "cinema", primer: "What keeps you up at night?", question: "how do you get through the year?", via: "words" };
     expect(revealPlausible(twoStep)).toBe(true);

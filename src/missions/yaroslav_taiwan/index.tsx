@@ -13,7 +13,7 @@ import { MapPanel } from "./MapPanel";
 import { Notes } from "./Notes";
 import { Premiere } from "./Premiere";
 import { Timeline, type Selection, type TimelineHandle } from "./Timeline";
-import { checkRoute, itemLen, locate, makeItem, moveItem, setIn, setOut, startOf, syncTransitions, totalDuration, type Evidence, type TimelineItem } from "./logic";
+import { checkRoute, itemLen, locate, makeItem, moveItem, setDuration, setIn, setInKeepLength, setOut, startOf, syncTransitions, totalDuration, type Evidence, type TimelineItem } from "./logic";
 import { validate } from "./validate";
 
 type Page = "scout" | "edit" | "deliver";
@@ -42,7 +42,7 @@ function Panel({ title, right, children, className = "" }: { title: string; righ
   );
 }
 
-function NumField({ value, onCommit, testid, label }: { value: number; onCommit: (v: number) => void; testid: string; label: string }) {
+function NumField({ value, onCommit, testid, label, sub }: { value: number; onCommit: (v: number) => void; testid: string; label: string; sub?: string }) {
   const [draft, setDraft] = useState(value.toFixed(1));
   const [focused, setFocused] = useState(false);
   useEffect(() => {
@@ -55,15 +55,18 @@ function NumField({ value, onCommit, testid, label }: { value: number; onCommit:
   };
   return (
     <div className="flex items-center gap-1">
-      <span className="w-10 font-mono text-[10px] text-white/50">{label}</span>
-      <button className="w-9 h-9 lg:w-7 lg:h-7 rounded bg-white/5 hover:bg-white/15 text-xs" onClick={() => onCommit(value - 0.5)} data-testid={`${testid}-m5`}>
+      <span className="w-16 shrink-0 font-mono text-[11px] leading-tight text-white/70">
+        {label}
+        {sub && <span className="block text-[10px] text-white/40">{sub}</span>}
+      </span>
+      <button className="w-10 h-11 lg:w-7 lg:h-7 rounded bg-white/10 hover:bg-white/15 text-xs" onClick={() => onCommit(value - 0.5)} data-testid={`${testid}-m5`}>
         −½
       </button>
-      <button className="w-9 h-9 lg:w-7 lg:h-7 rounded bg-white/5 hover:bg-white/15 text-xs" onClick={() => onCommit(value - 0.1)} data-testid={`${testid}-m1`}>
+      <button className="w-10 h-11 lg:w-7 lg:h-7 rounded bg-white/10 hover:bg-white/15 text-xs" onClick={() => onCommit(value - 0.1)} data-testid={`${testid}-m1`}>
         −
       </button>
       <input
-        className="w-16 h-9 lg:h-7 rounded bg-black/50 border border-white/15 text-center font-mono text-sm"
+        className="w-14 h-11 lg:h-7 rounded bg-black/50 border border-white/15 text-center font-mono text-sm"
         inputMode="decimal"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
@@ -77,10 +80,10 @@ function NumField({ value, onCommit, testid, label }: { value: number; onCommit:
         }}
         data-testid={testid}
       />
-      <button className="w-9 h-9 lg:w-7 lg:h-7 rounded bg-white/5 hover:bg-white/15 text-xs" onClick={() => onCommit(value + 0.1)} data-testid={`${testid}-p1`}>
+      <button className="w-10 h-11 lg:w-7 lg:h-7 rounded bg-white/10 hover:bg-white/15 text-xs" onClick={() => onCommit(value + 0.1)} data-testid={`${testid}-p1`}>
         +
       </button>
-      <button className="w-9 h-9 lg:w-7 lg:h-7 rounded bg-white/5 hover:bg-white/15 text-xs" onClick={() => onCommit(value + 0.5)} data-testid={`${testid}-p5`}>
+      <button className="w-10 h-11 lg:w-7 lg:h-7 rounded bg-white/10 hover:bg-white/15 text-xs" onClick={() => onCommit(value + 0.5)} data-testid={`${testid}-p5`}>
         +½
       </button>
       <span className="font-mono text-[10px] text-white/40">s</span>
@@ -109,10 +112,11 @@ function RenderModal({ failure, isTest, onDone, onClose }: { failure: string | n
   useEffect(() => {
     if (failed) return;
     if (pct >= 100) {
-      const t = setTimeout(onDone, isTest ? 0 : 400);
+      const t = setTimeout(onDone, isTest ? 0 : 250);
       return () => clearTimeout(t);
     }
-    const t = setTimeout(() => setPct((p) => Math.min(100, p + (isTest ? 50 : 2 + Math.random() * 4))), isTest ? 10 : 70);
+    // ~1.2 s total: quick enough to feel like a gag, not a wait
+    const t = setTimeout(() => setPct((p) => Math.min(100, p + (isTest ? 50 : 5 + Math.random() * 5))), isTest ? 10 : 70);
     return () => clearTimeout(t);
   }, [pct, failed, isTest, onDone]);
   const msg = RENDER_MESSAGES[Math.min(RENDER_MESSAGES.length - 1, Math.floor((pct / 100) * RENDER_MESSAGES.length))];
@@ -165,6 +169,8 @@ export default function Mission() {
   const [premiere, setPremiere] = useState(false);
   const [binDrag, setBinDrag] = useState<{ clipId: ClipId; sx: number; sy: number; x: number; y: number; active: boolean } | null>(null);
   const [dropHint, setDropHint] = useState<number | null>(null);
+  /** tap-to-place: tap a bin clip (arms it), then tap a ⤓ slot on the timeline */
+  const [armed, setArmed] = useState<ClipId | null>(null);
   const timelineRef = useRef<TimelineHandle>(null);
 
   const total = totalDuration(items);
@@ -189,6 +195,7 @@ export default function Mission() {
     commitItems(next, nt);
     setSelection({ kind: "clip", uid: it.uid });
     setPlayhead(startOf(next, at));
+    setArmed(null);
   };
 
   const reorder = (from: number, to: number) => commitItems(moveItem(items, from, to), trs);
@@ -278,6 +285,7 @@ export default function Mission() {
       const moved = Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8;
       if (moved && idx !== null) insertClip(d.clipId, idx);
       else if (!moved) {
+        setArmed(d.clipId);
         setSrcClip(d.clipId);
         setSrcTime(0);
         setSrcPlaying(false);
@@ -342,7 +350,7 @@ export default function Mission() {
                 <span className="font-mono text-[9px] text-white/40">{c.duration}s</span>
               </div>
               <div className="absolute top-0 left-0 h-1 w-full" style={{ background: c.color }} />
-              {used > 0 && <div className="absolute top-1.5 left-1 px-1 rounded bg-black/70 font-mono text-[8px] text-yellow-300">IN SEQ ×{used}</div>}
+              {used > 0 && <div className="absolute bottom-7 left-1 px-1 rounded bg-black/70 font-mono text-[9px] text-yellow-300">IN SEQ ×{used}</div>}
               <button
                 className="absolute top-1 right-1 w-7 h-7 rounded-full bg-[#ff4d6d] text-white font-black shadow"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -356,7 +364,7 @@ export default function Mission() {
           );
         })}
       </div>
-      <p className="mt-2 text-[10px] font-mono text-white/35">Tap = preview · drag onto V1 · ＋ = append</p>
+      <p className="mt-2 text-[11px] font-mono text-white/50">Tap a clip = preview it, then tap a ⤓ slot on the timeline · ＋ = append · or drag onto V1</p>
     </Panel>
   );
 
@@ -447,10 +455,11 @@ export default function Mission() {
                 Shot {selClipIndex + 1} · {CLIP_BY_ID[selItem.clipId].file}
               </span>
             </div>
-            <NumField key={`in-${selItem.uid}`} label="IN" value={selItem.in} onCommit={(v) => trim(selItem.uid, "in", v)} testid="insp-in" />
-            <NumField key={`out-${selItem.uid}`} label="OUT" value={selItem.out} onCommit={(v) => trim(selItem.uid, "out", v)} testid="insp-out" />
+            <NumField key={`in-${selItem.uid}`} label="IN" sub={`src ${tc(selItem.in)}`} value={selItem.in} onCommit={(v) => setItems((arr) => arr.map((it) => (it.uid === selItem.uid ? setInKeepLength(it, v) : it)))} testid="insp-in" />
+            <NumField key={`len-${selItem.uid}`} label="LENGTH" sub="on timeline" value={itemLen(selItem)} onCommit={(v) => setItems((arr) => arr.map((it) => (it.uid === selItem.uid ? setDuration(it, v) : it)))} testid="insp-len" />
+            <NumField key={`out-${selItem.uid}`} label="OUT" sub={`src ${tc(selItem.out)}`} value={selItem.out} onCommit={(v) => trim(selItem.uid, "out", v)} testid="insp-out" />
             <div className="font-mono text-[11px] text-white/60">
-              DURATION <b className="text-white" data-testid="insp-duration">{itemLen(selItem).toFixed(1)}s</b> · source {CLIP_BY_ID[selItem.clipId].duration}s
+              DURATION <b className="text-white" data-testid="insp-duration">{itemLen(selItem).toFixed(1)}s</b> · source clip 0–{CLIP_BY_ID[selItem.clipId].duration}s · IN/OUT are positions inside the source clip
             </div>
             <div className="flex gap-1 flex-wrap pt-1">
               <button className="px-3 py-2 lg:px-2 lg:py-1 rounded bg-white/5 hover:bg-white/15 text-xs disabled:opacity-30" disabled={selClipIndex === 0} onClick={() => reorder(selClipIndex, selClipIndex - 1)} data-testid="insp-left">
@@ -501,7 +510,7 @@ export default function Mission() {
     <Panel
       title={`Timeline · Sequence 01 · ${total.toFixed(1)}s`}
       className="order-3 lg:order-4 lg:col-span-3"
-      right={<span className="normal-case tracking-normal">drag body = move · yellow edges = trim · ● = transition</span>}
+      right={<span className="normal-case tracking-normal hidden sm:inline">tap clip = select · yellow [ ] = trim · ● = transition</span>}
     >
       <Timeline
         ref={timelineRef}
@@ -518,7 +527,21 @@ export default function Mission() {
         }}
         onReorder={reorder}
         onTrim={trim}
+        armed={armed}
+        onSlot={(i) => {
+          if (!armed) return;
+          insertClip(armed, i);
+          setViewer("program");
+        }}
       />
+      {armed && (
+        <div className="mt-1 flex items-center gap-2 text-[12px] font-mono text-yellow-200" data-testid="armed-banner">
+          <span className="flex-1">Tap a ⤓ slot to place {CLIP_BY_ID[armed].file}</span>
+          <button className="min-h-9 px-3 rounded bg-white/10" onClick={() => setArmed(null)} data-testid="armed-cancel">
+            Cancel
+          </button>
+        </div>
+      )}
     </Panel>
   );
 

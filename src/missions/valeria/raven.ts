@@ -4,8 +4,10 @@
  *   2. says why ("… because …"),
  *   3. says what you'd like ("I'd like …", "could you …"),
  *   and does not throw blame ("you always…", insults).
- * This file holds the deterministic offline classifier + dragon replies. An optional server-side Claude
- * classification (src/app/api/valeria/raven) fills the SAME schema; validate.ts checks the schema, never the LLM.
+ * This file holds the deterministic offline classifier + dragon replies + gentle feedback. It is deliberately
+ * generous (natural phrasing, typos-light, English plus a small Ukrainian/Russian lexicon). An optional
+ * server-side Claude classification (src/app/api/valeria/raven) fills the SAME schema; validate.ts never trusts
+ * it blindly: an AI reading only counts when it is consistent with the text (`aiConsistent`).
  */
 
 export interface RavenClass {
@@ -35,10 +37,13 @@ const FEELINGS = [
   "unappreciated", "disrespected", "insecure", "tired", "exhausted", "calm", "touched", "moved", "curious", "bored",
   "betrayed", "rejected", "offended", "shocked", "surprised", "uneasy", "uncomfortable", "content", "joyful",
   "bummed", "gutted", "devastated", "crushed", "saddened", "hangry", "guilty", "terrified", "frightened",
-  "lost", "miss", "missing you",
+  "lost", "miss", "missing you", "missed you", "hurts", "hurting", "sadness", "worry", "regret", "pleased", "delighted",
+  "thrilled", "insulted", "neglected", "forgotten", "invisible", "unseen", "unheard", "unimportant", "abandoned",
+  "isolated", "alone", "concerned", "vulnerable", "hopeless", "discouraged", "awkward", "homesick", "left behind",
+  "unsure", "uncertain", "torn", "sorrow", "upsetting", "saddens", "sadder", "happier", "heavy hearted", "heavy-hearted",
 ];
 /** Softer words that only count right after "I feel / I'm / it makes me" (+ optional "so", "a bit"…). */
-const SOFT_FEELINGS = ["bad", "down", "low", "blue", "awful", "terrible", "horrible", "rotten", "silly", "stupid", "weird", "empty", "small", "unwanted", "unloved"];
+const SOFT_FEELINGS = ["bad", "down", "low", "blue", "awful", "terrible", "horrible", "rotten", "silly", "stupid", "weird", "empty", "small", "unwanted", "unloved", "sick", "off", "uncomfortable", "not okay", "not ok", "not great", "not good"];
 
 const FIRST_PERSON = /\b(i|i'm|im|me|my|myself|we|we're|us|our)\b/;
 const FEEL_VERB = String.raw`(?:i\s+feel|i\s+felt|i'?m\s+feeling|i\s+am\s+feeling|we\s+feel|we\s+felt|feeling|i'?m|i\s+am|i\s+was|we'?re|we\s+are|we\s+were|makes?\s+me|made\s+me|making\s+me|makes?\s+us|made\s+us|leaves\s+me|left\s+me)`;
@@ -74,7 +79,7 @@ const INSULT = "stupid|idiot|dumb|moron|greedy|fat|ugly|lazy|selfish|useless|dis
 const BLAME = new RegExp(
   [
     String.raw`\byou\s+always\b`,
-    String.raw`\byou\s+never\b(?!\s+(?:got|get|were|was|had|received|been|even\s+got))`,
+    String.raw`\byou\s+never\b(?!\s+(?:got|get|were|was|had|received|been|even\s+got|knew|heard|saw|meant))`,
     String.raw`(?<!not\s|n't\s|isn't\s|wasn't\s)\b(?:all\s+)?your\s+fault\b`,
     String.raw`\b(?:i\s+)?blame\s+you\b`,
     String.raw`\bhow\s+dare\s+you\b`,
@@ -84,6 +89,40 @@ const BLAME = new RegExp(
     String.raw`\b(?:${INSULT})\s+(?:dragon|lizard|beast|worm|snake|creature|reptile|thing)\b`,
     String.raw`\blizard\s+brain\b`,
   ].join("|"),
+);
+
+// ───────────── Ukrainian / Russian (small, stem-based; \b does not work for Cyrillic, so custom boundaries) ─────────────
+const B = String.raw`(?<![\p{L}])`;
+const E = String.raw`(?![\p{L}])`;
+const stems = (xs: string[]) => new RegExp(`${B}(?:${xs.join("|")})\\p{L}*`, "u");
+const words = (xs: string[]) => new RegExp(`${B}(?:${xs.join("|")})${E}`, "u");
+const FIRST_PERSON_CYR = words(["я", "мені", "мене", "мій", "моя", "моє", "мої", "ми", "нам", "нас", "наш", "наша", "наші", "мне", "меня", "мой", "мы", "наше"]);
+const FEELINGS_CYR = stems([
+  "сумн", "сумую", "сумува", "засмуч", "грустн", "грущу", "печал", "смутн", "ображен", "ображе", "образил", "обидн", "обижен",
+  "самотн", "одинок", "радий", "рада", "радіс", "радост", "щасли", "счастли", "боюс", "боюсь", "страшн", "тривож", "тревож",
+  "хвилю", "волну", "переживаю", "нервую", "нервнич", "сердит", "сержус", "розлюч", "роздрат", "раздраж", "злюс", "злюсь",
+  "розчаров", "разочаров", "расстро", "соромн", "сором", "стыдн", "скуча", "нудно", "шкода", "жаль", "жалко", "вдячн",
+  "благодар", "втомил", "устал", "покинут", "забут", "забыт", "непотрібн", "ненужн", "прикро", "досадн", "гірко", "горько",
+  "почуваю", "чувствую себя", "відчуваю",
+]);
+const REASON_CYR = words(["бо", "тому що", "тому", "через те", "через", "оскільки", "адже", "коли", "після того", "так як", "потому что", "потому", "так как", "из-за", "когда", "ведь", "поскольку", "що", "что"]);
+const REQUEST_CYR = stems([
+  "будь ласка", "будь-ласка", "прошу", "просимо", "чи можеш", "чи не можеш", "чи міг", "чи могла", "можеш", "могли б", "давай",
+  "приходь", "приєднуйся", "поверни", "повертай", "віддай", "хочу, щоб", "хочу щоб", "хотів би", "хотіла б", "хотілося б",
+  "було б", "пожалуйста", "можешь", "мог бы", "могла бы", "приходи", "присоединяйся", "верни", "отдай", "хочу, чтобы",
+  "хочу чтобы", "хотел бы", "хотела бы", "хотелось бы", "было бы", "запрошу", "запрошуємо", "приглаш",
+]);
+const INSULT_CYR = ["дурн", "дурен", "дурак", "тупий", "тупой", "тупа", "ідіот", "идиот", "жадібн", "жадн", "погань", "мерзк", "огидн"];
+const BLAME_CYR = new RegExp(
+  [
+    `${B}(?:ти|ты)\\s+(?:завжди|ніколи|всегда|никогда)${E}`,
+    `${B}(?:твоя|твоя ж)\\s+(?:провина|вина)${E}`,
+    `${B}(?:ти|ты)\\s+(?:винн|винуват|виноват)`,
+    `${B}(?:ти|ты)\\s+(?:\\p{L}+\\s+)?(?:${INSULT_CYR.join("|")})`,
+    `${B}(?:${INSULT_CYR.join("|")})\\p{L}*\\s+(?:дракон|ящір|ящер|звір|зверь)`,
+    `${B}(?:ненавиджу|ненавижу)${E}`,
+  ].join("|"),
+  "u",
 );
 
 function norm(s: string): string {
@@ -103,6 +142,14 @@ function findFeeling(t: string): Hit | null {
     const m = new RegExp(String.raw`\b${f.replace(/ /g, String.raw`\s+`)}\b`).exec(t);
     if (m && (!best || m.index < best.at)) best = { word: f, at: m.index, end: m.index + m[0].length };
   }
+  const c = FEELINGS_CYR.exec(t);
+  if (c && (!best || c.index < best.at)) {
+    // "почуваюся сумно" / "чувствую себя одиноко": report the word after the verb when there is one
+    const after = /^\s+(\p{L}+)/u.exec(t.slice(c.index + c[0].length));
+    const verb = /^(почуваю|відчуваю|чувствую)/u.test(c[0]);
+    const word = verb && after ? after[1] : c[0];
+    best = { word, at: c.index, end: c.index + c[0].length + (verb && after ? after[0].length : 0) };
+  }
   const s = SOFT_RE.exec(t);
   if (s) {
     const end = s.index + s[0].length;
@@ -114,24 +161,24 @@ function findFeeling(t: string): Hit | null {
 /** Split into clauses on punctuation, line breaks and "and"/"but". */
 function clauses(t: string): string[] {
   return t
-    .split(/[.!?;:,\n()—–]+|\s-\s|\s+(?:and|but)\s+/)
+    .split(/[.!?;:,\n()—–]+|\s-\s|\s+(?:and|but|і|й|та|але|и|а|но)\s+/u)
     .map((c) => c.trim())
     .filter(Boolean);
 }
 
 function givesReason(t: string, feel: Hit | null): boolean {
-  if (REASON.test(t)) return true;
+  if (REASON.test(t) || REASON_CYR.test(t)) return true;
   if (feel) {
     // what follows the feeling word in its own clause, up to any request
     const rest = t.slice(feel.end).split(/[.!?;\n]/)[0];
-    const req = REQUEST.exec(rest);
+    const req = REQUEST.exec(rest) ?? REQUEST_CYR.exec(rest);
     const tail = req ? rest.slice(0, req.index) : rest;
     if (FEELING_LINK.test(tail) && wordCount(tail) >= 2) return true;
     if (wordCount(tail.replace(/^[\s,]+/, "")) >= 3 && !/^\s*,/.test(tail)) return true;
   }
   // a separate clause that describes what happened (not the feeling, not the wish, not a greeting)
   return clauses(t).some((c) => {
-    if (wordCount(c) < 3 || GREETING.test(c) || REQUEST.test(c)) return false;
+    if (wordCount(c) < 3 || GREETING.test(c) || REQUEST.test(c) || REQUEST_CYR.test(c)) return false;
     const f = findFeeling(c);
     if (!f) return true;
     return wordCount(c.slice(0, f.at)) + wordCount(c.slice(f.end)) >= 5;
@@ -140,14 +187,88 @@ function givesReason(t: string, feel: Hit | null): boolean {
 
 export function classifyOffline(message: string): RavenClass {
   const t = norm(message);
-  const feel = FIRST_PERSON.test(t) ? findFeeling(t) : null;
+  const feel = FIRST_PERSON.test(t) || FIRST_PERSON_CYR.test(t) ? findFeeling(t) : null;
   return {
-    feeling: feel?.word ?? "",
+    feeling: (feel?.word ?? "").slice(0, 40),
     names_feeling: !!feel,
     gives_reason: givesReason(t, feel),
-    makes_request: REQUEST.test(t),
-    blames: BLAME.test(t),
+    makes_request: REQUEST.test(t) || REQUEST_CYR.test(t),
+    blames: BLAME.test(t) || BLAME_CYR.test(t),
   };
+}
+
+/** The exact words that sounded like blame (for gentle feedback), or null. */
+export function blamePhrase(message: string): string | null {
+  const t = norm(message);
+  const m = BLAME.exec(t) ?? BLAME_CYR.exec(t);
+  return m ? m[0].trim() : null;
+}
+
+/**
+ * Is an AI (Claude) reading believable for this text? Used by the client (before trusting it) and by
+ * validate.ts (so a hand-made "via: ai" report cannot claim a clear letter that isn't one).
+ * Lenient: the AI must say "clear", the feeling it names must actually appear in the letter (any language —
+ * the route asks for the writer's own word), the letter must not contain an obvious offline blame phrase,
+ * and it must be a real letter (≥ 8 words).
+ */
+export function aiConsistent(message: string, c: unknown): boolean {
+  if (!isValidClass(c) || !isClear(c)) return false;
+  const t = norm(message);
+  if (wordCount(t) < 8 || BLAME.test(t) || BLAME_CYR.test(t)) return false;
+  const fw = norm(c.feeling).split(/[^\p{L}]+/u).filter((w) => w.length >= 3);
+  return fw.some((w) => t.includes(w.slice(0, Math.max(3, Math.ceil(w.length * 0.6)))));
+}
+
+export interface LetterPart {
+  key: "names_feeling" | "gives_reason" | "makes_request" | "no_blame";
+  icon: string;
+  label: string;
+  ok: boolean;
+  /** warm one-liner: what is already there, or a gentle suggestion */
+  note: string;
+}
+
+/** Warm, specific feedback: which parts are already in the letter, and a gentle idea for the missing ones. */
+export function letterFeedback(message: string, c: RavenClass): LetterPart[] {
+  const bl = c.blames ? blamePhrase(message) : null;
+  return [
+    {
+      key: "names_feeling",
+      icon: "❤️",
+      label: "how you feel",
+      ok: c.names_feeling,
+      note: c.names_feeling
+        ? `You named it${c.feeling ? `: “${c.feeling}”` : ""}. That's the brave part.`
+        : "Maybe add how this leaves YOU feeling — e.g. “I'm a bit sad…”, “I feel left out…”, “I was worried…”.",
+    },
+    {
+      key: "gives_reason",
+      icon: "🏺",
+      label: "why",
+      ok: c.gives_reason,
+      note: c.gives_reason
+        ? "You said what's behind it — now the dragon understands."
+        : "Perhaps one line on what happened — “…because the buffet vanished before our party”.",
+    },
+    {
+      key: "makes_request",
+      icon: "🌙",
+      label: "what you'd like",
+      ok: c.makes_request,
+      note: c.makes_request
+        ? "You said what you'd like — dragons love clear instructions."
+        : "You could end with a wish — “Could you bring it back?”, “I'd love it if you joined us.”",
+    },
+    {
+      key: "no_blame",
+      icon: "🕊️",
+      label: "no blame",
+      ok: !c.blames,
+      note: !c.blames
+        ? "No blame — it can listen instead of defending itself."
+        : `${bl ? `“${bl}”` : "One phrase"} may sound like an accusation to a hurt dragon. Try describing what happened and how it felt instead.`,
+    },
+  ];
 }
 
 export function isClear(c: RavenClass): boolean {

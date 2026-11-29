@@ -1,17 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { validate, checkFailedRun } from "../validate";
 import { liqPrice, simulate, type OrderInput, type Side } from "../engine";
-import { DATES, START_DAY, LAST_DAY, BARS, FIN_RATE_DAILY, SYMBOLS, type Sym } from "../data";
+import { DATES, START_DAY, LAST_DAY, BARS, FIN_RATE_DAILY, SYMBOLS, GOAL_EQUITY, HARD_GOAL_EQUITY, FLOOR_EQUITY, type Sym } from "../data";
+import { availableMargin, precheck } from "../engine";
+import { guide, hints } from "../hints";
 import { evaluateRisk } from "../riskdesk";
 import { fibLevels } from "../drawings";
 
 const D = (s: string) => DATES.indexOf(s);
 const D0402 = D("2025-04-02");
+const D0404 = D("2025-04-04");
 const D0407 = D("2025-04-07");
 const D0408 = D("2025-04-08");
 const short3 = (symbol: Sym): OrderInput => ({ placedDay: D0402, symbol, action: "open", side: "short", notional: 12000, leverage: 3 });
-/** Reference solution: Liberation Day, short AAPL + TSLA with $4,000 margin each at 3×. */
-const WIN: OrderInput[] = [short3("AAPL"), short3("TSLA")];
+const short2 = (symbol: Sym): OrderInput => ({ placedDay: D0402, symbol, action: "open", side: "short", notional: 8000, leverage: 2 });
+/** Reference solution (birthday rules, goal $11,000): Liberation Day, short AAPL + TSLA with $4,000 margin each at 2×. */
+const WIN: OrderInput[] = [short2("AAPL"), short2("TSLA")];
+/** Hard mode (goal $12,500): the same read at 3×. */
+const HARD_WIN: OrderInput[] = [short3("AAPL"), short3("TSLA")];
 const WIN_BOOK = [
   { symbol: "AAPL", size: 0, stopPct: 10 },
   { symbol: "MSFT", size: 4000, stopPct: 1 },
@@ -27,21 +33,24 @@ const BUST: OrderInput[] = pair(D0402, "long", ["AAPL", "TSLA"], 1);
 
 describe("data integrity", () => {
   it("uses the real bundled bars", () => {
-    expect(DATES[START_DAY]).toBe("2025-03-03");
+    expect(DATES[START_DAY]).toBe("2025-03-24");
+    expect([GOAL_EQUITY, FLOOR_EQUITY, HARD_GOAL_EQUITY]).toEqual([11_000, 8_000, 12_500]);
+    // the Liberation Day decision comes 7 sessions (≈ 8 s at 1×) into the tape
+    expect(D0402 - START_DAY).toBe(7);
     expect(BARS.AAPL[D0402 + 1]).toMatchObject({ date: "2025-04-03", open: 205.54 });
   });
 });
 
 describe("engine — fills and leverage math", () => {
   it("fills orders at the NEXT session's open (no look-ahead)", () => {
-    const s = simulate(WIN, D0402 + 1);
+    const s = simulate(HARD_WIN, D0402 + 1);
     const f = s.fills.find((x) => x.order.symbol === "AAPL")!;
     expect(f.date).toBe("2025-04-03");
     expect(f.price).toBe(BARS.AAPL[D0402 + 1].open);
     expect(simulate(WIN, D0402).fills).toHaveLength(0);
   });
   it("margin = notional / leverage; liquidation price = entry ± 50% of margin per share; financing on the borrowed part", () => {
-    const s = simulate(WIN, D0402 + 1);
+    const s = simulate(HARD_WIN, D0402 + 1);
     const p = s.positions.TSLA!;
     expect(p.margin).toBeCloseTo(4000, 9);
     expect(s.usedMargin).toBeCloseTo(8000, 9);
@@ -152,12 +161,24 @@ describe("engine — limit orders (GTC)", () => {
 describe("balance (documented in SOLUTION.md)", () => {
   const pairs: [Sym, Sym][] = [];
   for (let i = 0; i < SYMBOLS.length; i++) for (let j = i + 1; j < SYMBOLS.length; j++) pairs.push([SYMBOLS[i], SYMBOLS[j]]);
-  it("a sound read with sensible leverage wins; 1× is not enough", () => {
-    expect(simulate(WIN, LAST_DAY)).toMatchObject({ status: "won", endDay: D0407 });
-    expect(simulate(pair(D0402, "short", ["AAPL", "TSLA"], 2), LAST_DAY)).toMatchObject({ status: "won", endDay: D0408 });
-    expect(simulate(pair(D0402, "short", ["AAPL", "TSLA"], 1), LAST_DAY).status).toBe("expired");
+  const short = (L: number) => pair(D0402, "short", ["AAPL", "TSLA"], L);
+  it("the Liberation-Day short wins at every leverage — faster with more", () => {
+    expect(simulate(short(1), LAST_DAY)).toMatchObject({ status: "won", endDay: D0408 });
+    expect(simulate(short(2), LAST_DAY)).toMatchObject({ status: "won", endDay: D0404 });
+    expect(simulate(short(2), LAST_DAY).equity).toBeCloseTo(11428.4, 0);
+    expect(simulate(short(3), LAST_DAY)).toMatchObject({ status: "won", endDay: D0404 });
     expect(simulate(pair(D("2025-04-08"), "long", ["NVDA", "TSLA"], 2), LAST_DAY).status).toBe("won"); // buy the panic
-    expect(simulate(pair(START_DAY, "short", ["AAPL", "TSLA"], 3), LAST_DAY).status).toBe("won"); // short the March slide
+  });
+  it("Hard mode (+25%) needs leverage: 1× falls short, 2× wins on 04-08, 3× on 04-07", () => {
+    const g = { goal: HARD_GOAL_EQUITY };
+    expect(simulate(short(1), LAST_DAY, g).status).not.toBe("won");
+    expect(simulate(short(2), LAST_DAY, g)).toMatchObject({ status: "won", endDay: D0408 });
+    expect(simulate(short(3), LAST_DAY, g)).toMatchObject({ status: "won", endDay: D0407 });
+  });
+  it("doing nothing never wins; buying the top busts", () => {
+    expect(simulate([], LAST_DAY).status).toBe("expired");
+    for (const L of [2, 3, 5]) expect(simulate(pair(START_DAY, "long", ["AAPL", "TSLA"], L), LAST_DAY).status).toBe("bust");
+    for (const L of [2, 3, 5]) expect(simulate(pair(D0402, "long", ["AAPL", "TSLA"], L), LAST_DAY).status).toBe("bust");
   });
   it("reckless max leverage on the wrong side is liquidated and busts", () => {
     for (const [side, day] of [["long", D0402], ["short", D("2025-04-04")]] as [Side, number][]) {
@@ -166,7 +187,7 @@ describe("balance (documented in SOLUTION.md)", () => {
       expect(s.liquidations).toBeGreaterThan(0);
     }
   });
-  it("it is not a coin flip: random day / side / pair, held, wins well under 50% at every leverage", () => {
+  it("random day / side / pair, held: winnable but far from automatic (documented rates)", () => {
     const rates: Record<number, { win: number; bust: number }> = {};
     for (const L of [1, 2, 3, 5]) {
       let w = 0,
@@ -182,10 +203,33 @@ describe("balance (documented in SOLUTION.md)", () => {
           }
       rates[L] = { win: w / n, bust: b / n };
     }
-    expect(rates[1].win).toBeLessThan(0.1);
-    expect(rates[5].win).toBeLessThan(0.35);
-    expect(rates[5].bust).toBeGreaterThan(0.5);
-    for (const L of [2, 3, 5]) expect(rates[L].bust).toBeGreaterThan(rates[L].win);
+    expect(rates[1].win).toBeLessThan(0.4);
+    for (const L of [1, 2, 3, 5]) expect(rates[L].win).toBeLessThan(0.55);
+    for (const L of [2, 3, 5]) expect(rates[L].bust).toBeGreaterThan(0.2);
+    expect(rates[5].bust).toBeGreaterThan(rates[1].bust);
+  });
+});
+
+describe("account panel = engine rule", () => {
+  it("available margin is exactly what the buying-power check allows", () => {
+    const sim = simulate([], D0402);
+    const orders = [short2("AAPL")];
+    const avail = availableMargin(sim, orders);
+    expect(avail).toBeCloseTo(10_000 - 4000 - 8, 6);
+    // a further $4,000-margin 2× order fits ...
+    expect(precheck(sim, orders, short2("TSLA"))).toBeNull();
+    // ... but not once the remaining room is smaller than margin + fee
+    const big = [short2("AAPL"), short2("TSLA")];
+    expect(availableMargin(sim, big)).toBeLessThan(4000);
+    expect(precheck(sim, big, short2("NVDA"))).toMatch(/buying power/);
+  });
+});
+
+describe("hints", () => {
+  it("3 hints, guided finish 3–7 steps", () => {
+    expect(hints).toHaveLength(3);
+    expect(guide.length).toBeGreaterThanOrEqual(3);
+    expect(guide.length).toBeLessThanOrEqual(7);
   });
 });
 
@@ -198,7 +242,13 @@ describe("drawings", () => {
 
 describe("validate — trade mode", () => {
   it("accepts the winning order log", () => {
-    expect(validate({ mode: "trade", orders: WIN, claimDay: D0407 })).toEqual({ ok: true });
+    expect(validate({ mode: "trade", orders: WIN, claimDay: D0404 })).toEqual({ ok: true });
+  });
+  it("Hard mode: the $12,500 goal is re-checked", () => {
+    expect(validate({ mode: "trade", orders: HARD_WIN, claimDay: D0407, hard: true })).toEqual({ ok: true });
+    expect(reason(validate({ mode: "trade", orders: WIN, claimDay: D0404, hard: true }))).toMatch(/12,500/);
+    // in normal mode the 3× run is already over on 04-04
+    expect(validate({ mode: "trade", orders: HARD_WIN, claimDay: D0404 })).toEqual({ ok: true });
   });
   it("accepts a log with limits, brackets and cancels (re-simulated)", () => {
     const orders: OrderInput[] = [
@@ -210,30 +260,30 @@ describe("validate — trade mode", () => {
     expect(validate({ mode: "trade", orders, claimDay: simulate(orders, LAST_DAY).endDay })).toEqual({ ok: true });
   });
   it("rejects a claim before the goal was actually reached", () => {
-    expect(reason(validate({ mode: "trade", orders: WIN, claimDay: D0407 - 1 }))).toMatch(/goal/);
+    expect(reason(validate({ mode: "trade", orders: WIN, claimDay: D0404 - 1 }))).toMatch(/goal/);
   });
   it("rejects a claim after the run already ended", () => {
-    expect(validate({ mode: "trade", orders: WIN, claimDay: D0407 + 3 }).ok).toBe(false);
+    expect(validate({ mode: "trade", orders: WIN, claimDay: D0404 + 3 }).ok).toBe(false);
   });
   it("rejects orders placed on/after the claimed day (look-ahead)", () => {
-    const o = [...WIN, { placedDay: D0407, symbol: "GOOGL", action: "close" }];
-    expect(reason(validate({ mode: "trade", orders: o, claimDay: D0407 }))).toMatch(/after the claimed/);
+    const o = [...WIN, { placedDay: D0404, symbol: "GOOGL", action: "close" }];
+    expect(reason(validate({ mode: "trade", orders: o, claimDay: D0404 }))).toMatch(/after the claimed/);
   });
   it("rejects oversized margin and illegal leverage", () => {
-    expect(reason(validate({ mode: "trade", orders: WIN.map((x) => ({ ...x, notional: 13000 })), claimDay: D0407 }))).toMatch(/cap/);
-    expect(reason(validate({ mode: "trade", orders: WIN.map((x) => ({ ...x, notional: 40000, leverage: 10 })), claimDay: D0407 }))).toMatch(/leverage/);
+    expect(reason(validate({ mode: "trade", orders: WIN.map((x) => ({ ...x, notional: 9000 })), claimDay: D0404 }))).toMatch(/cap/);
+    expect(reason(validate({ mode: "trade", orders: WIN.map((x) => ({ ...x, notional: 40000, leverage: 10 })), claimDay: D0404 }))).toMatch(/leverage/);
   });
   it("rejects bogus cancels and garbage", () => {
-    expect(validate({ mode: "trade", orders: [...WIN, { placedDay: D0402, symbol: "AAPL", action: "cancel", ref: 0 }], claimDay: D0407 }).ok).toBe(false);
-    expect(validate({ mode: "trade", orders: [{ ...WIN[0], symbol: "GME" }], claimDay: D0407 }).ok).toBe(false);
-    expect(validate({ mode: "trade", orders: "lol", claimDay: D0407 }).ok).toBe(false);
+    expect(validate({ mode: "trade", orders: [...WIN, { placedDay: D0402, symbol: "AAPL", action: "cancel", ref: 0 }], claimDay: D0404 }).ok).toBe(false);
+    expect(validate({ mode: "trade", orders: [{ ...WIN[0], symbol: "GME" }], claimDay: D0404 }).ok).toBe(false);
+    expect(validate({ mode: "trade", orders: "lol", claimDay: D0404 }).ok).toBe(false);
     expect(validate({ mode: "trade", orders: WIN, claimDay: 9999 }).ok).toBe(false);
     expect(validate(null).ok).toBe(false);
     expect(validate({ mode: "yolo" }).ok).toBe(false);
   });
   it("rejects a losing run", () => {
     const longs = WIN.map((x) => ({ ...x, side: "long" }));
-    expect(validate({ mode: "trade", orders: longs, claimDay: D0407 }).ok).toBe(false);
+    expect(validate({ mode: "trade", orders: longs, claimDay: D0404 }).ok).toBe(false);
   });
 });
 
@@ -246,17 +296,22 @@ describe("validate — Risk Desk", () => {
     expect(reason(validate({ mode: "riskdesk", book: WIN_BOOK }))).toMatch(/locked/);
     expect(reason(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "attempts", failedRuns: [] } }))).toMatch(/failed attempts/);
   });
-  it("accepts 3 verified failed runs as unlock, rejects fake ones", () => {
+  it("accepts 2 verified failed runs (or 2 revealed hints) as unlock, rejects fake ones", () => {
     const bust = simulate(BUST, D0408);
     expect(bust.status).toBe("running");
     expect(bust.equity).toBeLessThan(9_000);
     const run = { orders: BUST, endDay: D0408 };
     expect(checkFailedRun(run)).toBeNull();
-    expect(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "attempts", failedRuns: [run, run, run] } })).toEqual({ ok: true });
+    expect(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "attempts", failedRuns: [run, run] } })).toEqual({ ok: true });
+    expect(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "attempts", failedRuns: [run] } }).ok).toBe(false);
+    expect(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "hints" } })).toEqual({ ok: true });
     const tooShort = { orders: [], endDay: START_DAY + 1 };
-    expect(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "attempts", failedRuns: [run, run, tooShort] } }).ok).toBe(false);
-    const actuallyWon = { orders: WIN, endDay: D0407 };
-    expect(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "attempts", failedRuns: [run, run, actuallyWon] } }).ok).toBe(false);
+    expect(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "attempts", failedRuns: [run, tooShort] } }).ok).toBe(false);
+    const actuallyWon = { orders: WIN, endDay: D0404 };
+    expect(validate({ mode: "riskdesk", book: WIN_BOOK, unlock: { by: "attempts", failedRuns: [run, actuallyWon] } }).ok).toBe(false);
+    // a Hard-mode run that made +10% but not +25% is a genuine failed Hard-mode attempt
+    expect(checkFailedRun({ orders: WIN, endDay: D0404, hard: true })).toBeNull();
+    expect(checkFailedRun({ orders: WIN, endDay: D0404 })).toMatch(/reached the goal/);
   });
   it("rejects books that are too small, too risky or malformed", () => {
     const u = { by: "organizer" };

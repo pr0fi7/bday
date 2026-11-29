@@ -4,7 +4,7 @@ import { BASE } from "./base";
 /** Friends A: olya, dmitrii, yaroslav_trader, borys, yaroslav_taiwan. */
 export const FRIENDS_A = {
   olya_briefcase: {
-    label: "Olya's briefcase",
+    label: "Olha's briefcase",
     palette: { ...BASE, h: "#b5794a" },
     rows: [
       "................",

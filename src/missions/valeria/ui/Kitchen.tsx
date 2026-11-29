@@ -3,20 +3,20 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMissionState } from "@/lib/game-engine/missionContext";
 import { sfx } from "@/lib/sfx";
-import { MIN_MAX, MIN_MIN, OVEN_RIDDLE, SCROLL, SHELF, TEMP_MAX, TEMP_MIN, bake, type IngredientId, type PieAttempt } from "../pie";
+import { DISH_SIZE, MIN_MAX, MIN_MIN, OVEN_RIDDLE, OVEN_START, SCROLL, SHELF, TEMP_MAX, TEMP_MIN, bake, type IngredientId, type PieAttempt } from "../pie";
 import { GOLD, PARCHMENT } from "./theme";
 
 const byId = Object.fromEntries(SHELF.map((i) => [i.id, i]));
 
 export function KitchenStage({ onDone, onFunny }: { onDone: (a: PieAttempt) => void; onFunny: () => void }) {
   const [layers, setLayers] = useMissionState<IngredientId[]>("pieLayers", []);
-  const [temp, setTemp] = useMissionState<number>("pieTemp", 250);
-  const [minutes, setMinutes] = useMissionState<number>("pieMin", 15);
+  const [temp, setTemp] = useMissionState<number>("pieTemp", OVEN_START.temp);
+  const [minutes, setMinutes] = useMissionState<number>("pieMin", OVEN_START.minutes);
   const [fails, setFails] = useMissionState<number>("pieFails", 0);
-  const [verdict, setVerdict] = useState<{ ok: boolean; text: string } | null>(null);
+  const [verdict, setVerdict] = useState<{ ok: boolean; text: string; tip?: string } | null>(null);
 
   const add = (id: IngredientId) => {
-    if (layers.length >= 7) return;
+    if (layers.length >= DISH_SIZE) return;
     sfx("click");
     setLayers([...layers, id]);
     setVerdict(null);
@@ -32,7 +32,6 @@ export function KitchenStage({ onDone, onFunny }: { onDone: (a: PieAttempt) => v
       sfx("error");
       setFails(fails + 1);
       if (fails === 0) onFunny();
-      setLayers([]);
     }
   };
 
@@ -40,7 +39,7 @@ export function KitchenStage({ onDone, onFunny }: { onDone: (a: PieAttempt) => v
     <div className="space-y-3">
       <div className="rounded-xl p-3 text-[#3a2a10] shadow-inner" style={{ background: PARCHMENT }} data-testid="recipe-scroll">
         <div className="text-xs font-bold uppercase tracking-widest">📜 Alchemy formula · Legendary Rotana Apple Pie</div>
-        <div className="mt-1 text-xs">Tap the shelf to stack the dish bottom → top (riddle I = bottom layer), set the oven, BAKE.</div>
+        <div className="mt-1 text-sm font-semibold">Goal: one ingredient per riddle — riddle I is the bottom layer, V the top. Then set the oven and BAKE.</div>
         <ol className="mt-2 space-y-1 text-sm">
           {SCROLL.map((s) => (
             <li key={s.n}>
@@ -55,7 +54,8 @@ export function KitchenStage({ onDone, onFunny }: { onDone: (a: PieAttempt) => v
         {SHELF.map((i) => (
           <button
             key={i.id}
-            className="rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 p-2 flex flex-col items-center text-xs"
+            className="min-h-16 rounded-lg bg-white/10 hover:bg-white/20 active:scale-95 p-2 flex flex-col items-center text-xs disabled:opacity-40"
+            disabled={layers.length >= DISH_SIZE}
             onClick={() => add(i.id)}
             data-testid={`ing-${i.id}`}
           >
@@ -71,29 +71,40 @@ export function KitchenStage({ onDone, onFunny }: { onDone: (a: PieAttempt) => v
           <div className="flex items-center justify-between text-xs text-white/60">
             <span>PIE DISH (bottom → top)</span>
             <span className="flex gap-1.5">
-              <button className="min-h-9 rounded-full border border-white/20 px-3 text-white/80" onClick={() => setLayers(layers.slice(0, -1))} disabled={!layers.length} data-testid="pie-undo">
+              <button className="min-h-11 rounded-full border border-white/20 px-3 text-white/80" onClick={() => setLayers(layers.slice(0, -1))} disabled={!layers.length} data-testid="pie-undo">
                 ↩ undo
               </button>
-              <button className="min-h-9 rounded-full border border-white/20 px-3 text-white/80" onClick={() => setLayers([])} data-testid="pie-clear">
+              <button className="min-h-11 rounded-full border border-white/20 px-3 text-white/80" onClick={() => setLayers([])} data-testid="pie-clear">
                 empty
               </button>
             </span>
           </div>
-          <div className="mt-2 flex flex-col-reverse gap-1 min-h-[9rem]" data-testid="pie-dish">
-            <AnimatePresence>
-              {layers.map((id, k) => (
+          <div className="mt-2 flex flex-col-reverse gap-1" data-testid="pie-dish">
+            {SCROLL.map((r, k) => {
+              const id = layers[k];
+              const next = k === layers.length;
+              return (
                 <motion.div
-                  key={`${k}-${id}`}
-                  initial={{ y: -30, opacity: 0 }}
+                  key={`${k}-${id ?? "empty"}`}
+                  initial={id ? { y: -14, opacity: 0 } : false}
                   animate={{ y: 0, opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="rounded-md bg-amber-200/15 border border-amber-200/20 px-2 py-1 text-sm flex items-center gap-2"
+                  className={`rounded-md px-2 py-1 text-sm flex items-center gap-2 border ${
+                    id ? "bg-amber-200/15 border-amber-200/30" : next ? "border-dashed border-amber-300/70" : "border-dashed border-white/15 text-white/35"
+                  }`}
                 >
-                  <span className="text-white/40 font-mono text-xs">{k + 1}</span> {byId[id].emoji} {byId[id].name}
+                  <span className="w-[5.5rem] shrink-0 whitespace-nowrap font-mono text-[11px] text-white/50">
+                    {r.n} · {r.slot}
+                  </span>
+                  {id ? (
+                    <span>
+                      {byId[id].emoji} {byId[id].name}
+                    </span>
+                  ) : (
+                    <span className="text-xs">{next ? "← tap an ingredient" : "…"}</span>
+                  )}
                 </motion.div>
-              ))}
-            </AnimatePresence>
-            {layers.length === 0 && <div className="text-white/30 text-sm text-center my-auto">empty — tap the shelf</div>}
+              );
+            })}
           </div>
         </div>
 
@@ -124,7 +135,8 @@ export function KitchenStage({ onDone, onFunny }: { onDone: (a: PieAttempt) => v
             data-testid="pie-verdict"
           >
             {verdict.text}
-            {!verdict.ok && <div className="text-xs text-white/50 mt-1">The dish is scraped clean. Try again — the oven keeps its settings.</div>}
+            {!verdict.ok && verdict.tip && <div className="mt-1 text-sm text-amber-100" data-testid="pie-tip">💡 {verdict.tip}</div>}
+            {!verdict.ok && <div className="text-xs text-white/50 mt-1">Your dish and oven are kept — fix that one thing (↩ undo removes the top layer) and bake again.</div>}
           </motion.div>
         )}
       </AnimatePresence>
@@ -136,15 +148,15 @@ function Stepper(p: { label: string; unit: string; value: number; step: number; 
   const set = (v: number) => p.onChange(Math.max(p.min, Math.min(p.max, v)));
   return (
     <div className="mt-2 flex items-center gap-2">
-      <span className="text-sm w-24">{p.label}</span>
-      <button className="h-10 w-10 rounded-full bg-white/10 text-xl active:scale-90" onClick={() => set(p.value - p.step)} data-testid={`${p.id}-down`}>
+      <span className="text-sm w-20 sm:w-24">{p.label}</span>
+      <button className="h-11 w-11 rounded-full bg-white/10 text-xl active:scale-90" onClick={() => set(p.value - p.step)} data-testid={`${p.id}-down`}>
         −
       </button>
       <span className="flex-1 text-center font-mono text-xl" data-testid={`${p.id}-value`} data-value={p.value}>
         {p.value}
         <span className="text-xs text-white/50"> {p.unit}</span>
       </span>
-      <button className="h-10 w-10 rounded-full bg-white/10 text-xl active:scale-90" onClick={() => set(p.value + p.step)} data-testid={`${p.id}-up`}>
+      <button className="h-11 w-11 rounded-full bg-white/10 text-xl active:scale-90" onClick={() => set(p.value + p.step)} data-testid={`${p.id}-up`}>
         +
       </button>
     </div>

@@ -1,9 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useMission, useMissionState } from "@/lib/game-engine/missionContext";
 import { sfx } from "@/lib/sfx";
-import { MAX_LEN, MIN_LEN, MIN_WORDS, wordCount, classifyOffline, dragonReply, isClear, isValidClass, type RavenClass } from "../raven";
+import { MAX_LEN, MIN_LEN, MIN_WORDS, wordCount, aiConsistent, classifyOffline, dragonReply, isClear, isValidClass, letterFeedback, type RavenClass } from "../raven";
 import { GOLD, PARCHMENT } from "./theme";
 
 export interface RavenResult {
@@ -34,12 +34,6 @@ async function askClaude(message: string): Promise<{ cls: RavenClass; reply: str
   }
 }
 
-const SEALS: { key: keyof RavenClass; label: string; icon: string }[] = [
-  { key: "names_feeling", label: "how you feel", icon: "❤️" },
-  { key: "gives_reason", label: "why", icon: "🏺" },
-  { key: "makes_request", label: "what you'd like", icon: "🌙" },
-];
-
 export function RavenStage({ bribes, onCalm, onFunny }: { bribes: number; onCalm: (r: RavenResult) => void; onFunny: () => void }) {
   const { isTest } = useMission();
   const [draft, setDraft] = useMissionState<string>("ravenDraft", "");
@@ -48,6 +42,14 @@ export function RavenStage({ bribes, onCalm, onFunny }: { bribes: number; onCalm
   const last = letters[letters.length - 1];
   const words = wordCount(draft);
   const tooShort = draft.trim().length < MIN_LEN || words < MIN_WORDS;
+  const parts = last ? letterFeedback(last.message, last.cls) : [];
+  // after each letter, bring the raven's feedback into view (on a phone it sits above the letter box)
+  const fbRef = useRef<HTMLDivElement>(null);
+  const seen = useRef(letters.length);
+  useEffect(() => {
+    if (letters.length !== seen.current) fbRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    seen.current = letters.length;
+  }, [letters.length]);
 
   const send = async () => {
     const message = draft.trim().slice(0, MAX_LEN);
@@ -59,8 +61,12 @@ export function RavenStage({ bribes, onCalm, onFunny }: { bribes: number; onCalm
     if (!isTest) {
       const ai = await askClaude(message);
       // Claude is there to be MORE generous (any language, natural phrasing): a letter the offline reader
-      // already accepts is never rejected because of the AI.
-      if (ai && (isClear(ai.cls) || !isClear(off))) out = { message, via: "ai", cls: ai.cls, reply: ai.reply ?? dragonReply(message, ai.cls) };
+      // already accepts is never rejected because of the AI. An AI "clear" only counts if it is consistent with
+      // the text (same check as validate.ts), so the UI never shows success that the validator would refuse.
+      if (ai && !isClear(off)) {
+        if (aiConsistent(message, ai.cls)) out = { message, via: "ai", cls: ai.cls, reply: ai.reply ?? dragonReply(message, ai.cls) };
+        else if (!isClear(ai.cls)) out = { message, via: "ai", cls: ai.cls, reply: ai.reply ?? dragonReply(message, ai.cls) };
+      }
     }
     setBusy(false);
     setLetters([...letters, out].slice(-6));
@@ -81,32 +87,41 @@ export function RavenStage({ bribes, onCalm, onFunny }: { bribes: number; onCalm
           <div>
             <b>The dragon is sulking on the dessert buffet.</b> It has eaten <b data-testid="bribe-count">{bribes}</b> bribe{bribes === 1 ? "" : "s"} so far. Mood: unchanged.
             <div className="text-white/60 text-xs mt-1">📖 Bestiary: <i>Sand-dragon. Immune to snacks, shouting and “you always…”. Weakness: honest, clear words.</i></div>
-            <div className="mt-1 text-amber-200 text-xs sm:text-sm">Write it a short letter in your own words. It needs all four seals below.</div>
+            <div className="mt-1 text-amber-200 text-sm">Write it a short letter in your own words (any wording is fine). It listens for four things: how you feel, why, what you&apos;d like — and no blame.</div>
           </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2 justify-center" data-testid="raven-seals">
-        {SEALS.map((s) => {
-          const ok = !!last?.cls[s.key];
-          return (
-            <span
-              key={s.key}
-              className={`rounded-full px-3 py-1 text-xs border ${ok ? "border-emerald-400 bg-emerald-400/15" : last ? "border-red-400/60 text-white/70" : "border-white/20 text-white/70"}`}
-            >
-              {s.icon} {s.label} {ok ? "✓" : last ? "✗" : ""}
+      {!last ? (
+        <div className="flex flex-wrap gap-2 justify-center" data-testid="raven-seals">
+          {["❤️ how you feel", "🏺 why", "🌙 what you'd like", "🕊️ no blame"].map((x) => (
+            <span key={x} className="rounded-full px-3 py-1 text-xs border border-white/20 text-white/80">
+              {x}
             </span>
-          );
-        })}
-        <span
-          className={`rounded-full px-3 py-1 text-xs border ${!last ? "border-white/20 text-white/70" : last.cls.blames ? "border-red-400 bg-red-400/15" : "border-emerald-400 bg-emerald-400/15"}`}
-        >
-          🕊️ no blame {!last ? "" : last.cls.blames ? "✗" : "✓"}
-        </span>
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div ref={fbRef} className="scroll-mt-16 rounded-xl border border-white/15 bg-black/30 p-3 space-y-1.5" data-testid="raven-seals">
+          <div className="text-sm font-semibold" style={{ color: GOLD }}>
+            {parts.filter((p) => p.ok).length === 4
+              ? "All four seals glow. 🕊️"
+              : `The raven noticed ${parts.filter((p) => p.ok).length} of 4 already — ${parts.filter((p) => p.ok).length >= 2 ? "nearly there!" : "a good start."} Edit your letter and send it again.`}
+          </div>
+          {parts.map((p) => (
+            <div key={p.key} className="flex gap-2 text-sm" data-testid={`seal-${p.key}`} data-ok={p.ok}>
+              <span className={`self-start shrink-0 rounded-full px-2 text-xs leading-6 border ${p.ok ? "border-emerald-400 bg-emerald-400/15" : "border-amber-300/70 bg-amber-300/10"}`}>
+                {p.icon} {p.ok ? "✓" : "…"}
+              </span>
+              <span className={p.ok ? "text-white/80" : "text-amber-100"}>
+                <b className="font-semibold">{p.label}:</b> {p.note}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {last && (
-        <motion.div key={letters.length} initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} className="rounded-lg border border-white/15 bg-white/5 p-3 text-sm" data-testid="dragon-reply">
+        <motion.div key={letters.length} initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="rounded-lg border border-white/15 bg-white/5 p-3 text-sm" data-testid="dragon-reply">
           🐦‍⬛ <span className="text-white/50">The raven returns:</span> {last.reply}
         </motion.div>
       )}

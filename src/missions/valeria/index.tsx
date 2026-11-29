@@ -12,13 +12,14 @@ import { RavenStage, type RavenResult } from "./ui/Raven";
 import { GOLD, NIGHT, SAND } from "./ui/theme";
 import { BridgeCard } from "./ui/Bridge";
 import { RAVEN_GOAL } from "./bridge";
+import { FRIENDS } from "@/content/friends";
 import { drawSnack, newDeck, remember, type SnackDeck } from "./snacks";
 
 type Stage = "tennis" | "kitchen" | "bridge" | "raven" | "done";
 
 const STAGES: { id: Exclude<Stage, "done" | "bridge">; n: string; title: string; goal: string }[] = [
-  { id: "tennis", n: "I", title: "Duel on the court", goal: "Beat the dragon in one game of tennis (first to 4 points, win by 2)." },
-  { id: "kitchen", n: "II", title: "Kitchen alchemy", goal: "Bake the legendary apple pie from the scroll." },
+  { id: "tennis", n: "I", title: "Duel on the court", goal: "Beat the dragon in one short game of tennis (first to 3 points)." },
+  { id: "kitchen", n: "II", title: "Kitchen alchemy", goal: "Bake the legendary apple pie: one ingredient per riddle, bottom → top, then set the oven." },
   { id: "raven", n: "III", title: "Send a raven", goal: RAVEN_GOAL },
 ];
 
@@ -116,7 +117,7 @@ export default function Mission() {
     <div className="min-h-full text-white" style={{ background: `radial-gradient(circle at 80% 0%, #3b2a6b55, transparent 50%), linear-gradient(${NIGHT}, #1b1030)` }}>
       <div className="max-w-2xl mx-auto p-3 sm:p-5 space-y-3">
         <div className="rounded-xl border border-amber-300/30 bg-black/30 p-3">
-          <div className="font-mono text-[10px] tracking-[0.3em]" style={{ color: GOLD }}>
+          <div className="font-mono text-[10px] tracking-[0.12em] sm:tracking-[0.3em]" style={{ color: GOLD }}>
             CONTRACT · GRAND ROTANA, SHARM EL-SHEIKH
           </div>
           <div className="mt-1 font-bold text-base sm:text-lg" style={{ color: SAND }} data-testid="valeria-goal">
@@ -135,7 +136,7 @@ export default function Mission() {
           {cur && <div className="mt-2 text-sm text-white/80" data-testid="stage-goal">{cur.goal}</div>}
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-white/60">
             <span>Snack pouch:</span>
-            <button className="min-h-9 rounded-full border border-white/20 px-3 py-1 hover:bg-white/10" onClick={bribe} disabled={chewing} data-testid="snack-bribe">
+            <button className="min-h-11 rounded-full border border-white/20 px-3 py-1 hover:bg-white/10" onClick={bribe} disabled={chewing} data-testid="snack-bribe">
               🍫 offer the dragon a snack
             </button>
             <span>eaten: {bribes}</span>
@@ -158,7 +159,7 @@ export default function Mission() {
                 setTennis({ game, points });
                 sfx("unlock");
                 setStage("kitchen");
-                showToast("🏆 Game Valeria! The dragon throws its racket into the pool, then sneaks off to the hotel kitchen…", 3500);
+                showToast(`🏆 Game ${FRIENDS.valeria.name}! The dragon throws its racket into the pool, then sneaks off to the hotel kitchen…`, 3500);
               }}
             />
           )}
@@ -171,7 +172,7 @@ export default function Mission() {
               }}
             />
           )}
-          {stage === "bridge" && <BridgeCard onContinue={() => setStage("raven")} />}
+          {stage === "bridge" && <BridgeCard bribes={bribes} onContinue={() => setStage("raven")} />}
           {stage === "raven" && (
             <RavenStage
               bribes={bribes}

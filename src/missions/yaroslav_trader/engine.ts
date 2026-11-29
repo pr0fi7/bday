@@ -241,7 +241,13 @@ function adverseLevel(p: Position): { price: number; kind: "stop" | "liquidation
  * Simulate from the start of the replay through the CLOSE of `untilDay`.
  * Stops early (terminal) when the goal is reached or the floor is breached.
  */
-export function simulate(orders: OrderInput[], untilDay: number): SimResult {
+export interface SimOptions {
+  /** equity at a close that wins the run (default GOAL_EQUITY; Hard mode = HARD_GOAL_EQUITY) */
+  goal?: number;
+}
+
+export function simulate(orders: OrderInput[], untilDay: number, opts: SimOptions = {}): SimResult {
+  const goal = opts.goal ?? GOAL_EQUITY;
   const errors: string[] = [];
   const validIdx = new Set<number>();
   orders.forEach((o, i) => {
@@ -425,7 +431,7 @@ export function simulate(orders: OrderInput[], untilDay: number): SimResult {
       endDay = d;
       break;
     }
-    if (equity >= GOAL_EQUITY) {
+    if (equity >= goal) {
       status = "won";
       endDay = d;
       break;
@@ -485,11 +491,21 @@ export function precheck(sim: SimResult, orders: OrderInput[], o: OrderInput): s
     if (o.side === "long" ? o.limitPrice! >= c : o.limitPrice! <= c)
       return `a ${o.side === "long" ? "buy" : "sell"} limit must be ${o.side === "long" ? "below" : "above"} the last price ${c.toFixed(2)} — use a market order`;
   }
+  if (marginOf(o) + (o.notional ?? 0) * FEE_RATE > availableMargin(sim, orders) + EPS) return "insufficient buying power: margin would exceed equity";
+  return null;
+}
+
+/**
+ * Margin you can still commit (the engine's buying-power rule): equity − margin of open positions (not being closed)
+ * − margin + fee of queued market entries and working limits. Shown in the account panel as "Avail. margin".
+ */
+export function availableMargin(sim: SimResult, orders: OrderInput[]): number {
+  const pending = orders.filter((p) => p.placedDay === sim.day);
   const closing = new Set(pending.filter((p) => p.action === "close").map((p) => p.symbol));
   let used = 0;
   for (const s of SYMBOLS) if (sim.positions[s] && !closing.has(s)) used += sim.positions[s]!.margin;
-  const allWorking = [...pending.filter((p) => p.action === "open" && p.type !== "limit"), ...sim.working.map((w) => w.order)];
+  const cancelled = new Set(pending.filter((p) => p.action === "cancel").map((p) => p.ref));
+  const allWorking = [...pending.filter((p) => p.action === "open" && p.type !== "limit"), ...sim.working.filter((w) => !cancelled.has(w.idx)).map((w) => w.order)];
   const pend = allWorking.reduce((a, p) => a + marginOf(p) + (p.notional ?? 0) * FEE_RATE, 0);
-  if (used + pend + marginOf(o) + (o.notional ?? 0) * FEE_RATE > sim.equity + EPS) return "insufficient buying power: margin would exceed equity";
-  return null;
+  return sim.equity - used - pend;
 }

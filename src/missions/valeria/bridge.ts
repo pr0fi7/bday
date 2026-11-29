@@ -7,14 +7,16 @@
 export const BRIDGE = {
   title: "Before the last contract…",
   sincere: [
-    "Valeria, I really value your emotional intelligence — it's rare, and it's really valuable.",
+    "Valeriia, I really value your emotional intelligence — it's rare, and it's really valuable.",
     "You taught me that saying what you feel — clearly, kindly — fixes more than any sword. It changed how I talk to the people I love.",
   ],
   signature: "— the birthday boy",
   bridge: [
     "Which is exactly why this last monster needs you, not your racket. The dragon isn't evil — it's hurt: nobody ever invited it to the buffet.",
-    "Swords won't work. Snacks won't work (you've tried 🍫). A clear letter will.",
+    "Swords won't work. Snacks won't work. A clear letter will.",
   ],
+  /** extra line shown only if the player actually tried the snack pouch */
+  triedSnacks: "(Yes, we saw the snack attempts 🍫. Noted. Ineffective.)",
   recipe: ["❤️ Name the feeling", "🏺 Say why", "🌙 Say what you'd like", "🕊️ No blame"],
   button: "Write to the dragon ✒️",
 };

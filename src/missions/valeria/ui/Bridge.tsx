@@ -4,7 +4,7 @@ import { BRIDGE } from "../bridge";
 import { GOLD, PARCHMENT } from "./theme";
 
 /** The sincere interstitial between the pie and the raven letter. Text lives in ../bridge.ts (editable). */
-export function BridgeCard({ onContinue }: { onContinue: () => void }) {
+export function BridgeCard({ onContinue, bribes = 0 }: { onContinue: () => void; bribes?: number }) {
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.97 }}
@@ -25,6 +25,7 @@ export function BridgeCard({ onContinue }: { onContinue: () => void }) {
         {BRIDGE.bridge.map((p) => (
           <p key={p}>{p}</p>
         ))}
+        {bribes > 0 && <p className="italic text-[#5a3d10]">{BRIDGE.triedSnacks}</p>}
       </div>
       <div className="flex flex-wrap gap-1.5">
         {BRIDGE.recipe.map((r) => (

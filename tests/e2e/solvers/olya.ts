@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 const tid = (page: Page, id: string) => page.getByTestId(id);
 
@@ -19,19 +19,21 @@ async function drag(page: Page, from: string, to: string) {
   await page.mouse.up();
 }
 
-async function fillCalc(page: Page, c: "pawbnb" | "excuseflow" | "routesage") {
+/** One tap on a raw number sends it into its calculator slot. */
+async function fillCalc(page: Page, c: "pawbnb" | "excuseflow" | "routesage", kinds = ["customers", "price", "cash", "burn"]) {
   const p = c[0];
   await tid(page, `tab-${c}`).click();
-  for (const k of ["customers", "price", "cash", "burn"]) await put(page, `tok-${p}-${k}`, `slot-${c}-${k}`);
+  for (const k of kinds) {
+    await tid(page, `tok-${p}-${k}`).click();
+    await expect(tid(page, `slot-${c}-${k}`)).not.toHaveClass(/border-dashed/);
+  }
 }
 
 export async function solve(page: Page): Promise<void> {
   const mobile = (page.viewportSize()?.width ?? 1440) < 640;
 
   // Pawbnb: ARR row only, then OBJECTION — the €720K slide claim onto our €72,000 result.
-  await tid(page, "tab-pawbnb").click();
-  await put(page, "tok-p-customers", "slot-pawbnb-customers");
-  await put(page, "tok-p-price", "slot-pawbnb-price");
+  await fillCalc(page, "pawbnb", ["customers", "price"]);
   if (mobile) await put(page, "tok-p-claim-arr", "res-pawbnb-arr");
   else await drag(page, "tok-p-claim-arr", "res-pawbnb-arr");
   await tid(page, "busted-p-claim-arr").waitFor();

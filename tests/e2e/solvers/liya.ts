@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { MEMORIES } from "../../../src/missions/liya/content";
 import { BLACK_BOX, BLITZ_SIZE, ENVELOPES, blitzById, questionById } from "../../../src/missions/liya/puzzles";
-import { envelopeSpot } from "../../../src/missions/liya/apartment";
+import { HUNT_SPOTS } from "../../../src/missions/liya/apartment";
 import { mapBounds, project, viewSize } from "../../../src/missions/liya/geo";
 import { correctOrder } from "../../../src/missions/liya/timeline";
 
@@ -46,49 +46,44 @@ async function playSector(page: Page) {
 }
 
 export async function solve(page: Page): Promise<void> {
-  // 1. Apartment: follow the dog, find all four envelopes (they land on the round table).
-  await page.getByTestId("dog").click();
-  for (const e of ENVELOPES) await page.getByTestId(`spot-${envelopeSpot(e.id).id}`).click();
+  // 1. Flat: Benjamin leads to the envelope (bookshelf) and the hunt postcard (dog bed).
+  for (const s of HUNT_SPOTS) {
+    await page.getByTestId("dog").click();
+    await page.getByTestId(`spot-${s.id}`).click();
+  }
+  await expect(page.getByTestId("search-note")).toContainText("postcard");
 
-  // 1b. Round table: spin the top and play every sector until the game is over.
-  // (closing the game-over card jumps straight to the atlas)
-  for (let i = 0; i < 6 && !(await page.getByTestId("atlas-map").isVisible()); i++) await playSector(page);
-  await page.getByTestId("tab-home").click();
-  await expect(page.getByTestId("table-status")).toHaveAttribute("data-over", "1");
-  await expect(page.getByTestId("crystal-owl")).toBeVisible();
-
-  // 2. Atlas: pin every postcard by clicking its projected coordinates (the objective bar's Go → leads there).
-  await page.getByTestId("objective-go").click();
+  // 2. Round table: three sectors, every one is played. Closing the game-over card jumps to the atlas.
+  for (let i = 0; i < 3 && !(await page.getByTestId("atlas-map").isVisible()); i++) await playSector(page);
   await expect(page.getByTestId("atlas-map")).toBeVisible();
+
+  // 3. Atlas: pin every postcard by tapping its (approximate) place.
   const b = mapBounds(MEMORIES);
   const { w, h } = viewSize(b);
+  const map = page.getByTestId("atlas-map");
   for (const m of MEMORIES) {
     await page.getByTestId(`atlas-card-${m.id}`).click();
-    const map = page.getByTestId("atlas-map");
     await map.scrollIntoViewIfNeeded();
     const box = await map.boundingBox();
     if (!box) throw new Error("atlas map not visible");
     const pt = project(b, m);
-    await page.mouse.click(box.x + (pt.x / w) * box.width, box.y + (pt.y / h) * box.height);
+    await map.click({ position: { x: (pt.x / w) * box.width, y: (pt.y / h) * box.height } });
     await expect(page.getByTestId(`pin-${m.id}`)).toHaveAttribute("data-ok", "1");
   }
 
-  // 3. Timeline: move each photo left until it sits in its chronological slot.
+  // 4. Timeline: tap the photos oldest → newest.
   await page.getByTestId("goto-timeline").click();
-  const target = correctOrder(MEMORIES);
-  for (let i = 0; i < target.length; i++) {
-    for (let guard = 0; guard < target.length; guard++) {
-      if ((await page.getByTestId(`slot-${i}`).getAttribute("data-id")) === target[i]) break;
-      await page.getByTestId(`move-left-${target[i]}`).click();
-    }
-    await expect(page.getByTestId(`slot-${i}`)).toHaveAttribute("data-id", target[i]);
-  }
+  for (const id of correctOrder(MEMORIES)) await page.getByTestId(`photo-${id}`).click();
   await page.getByTestId("timeline-check").click();
   await expect(page.getByTestId("timeline-solved")).toBeVisible();
 
-  // 4. Suitcase → letter → seal.
+  // 5. Suitcase → letter (fold + reopen once) → seal.
   await page.getByTestId("goto-suitcase").click();
   await page.getByTestId("open-suitcase").click();
   await expect(page.getByTestId("final-letter")).toBeVisible();
+  await page.getByTestId("letter-close").click();
+  await expect(page.getByTestId("final-letter")).toBeHidden();
+  await page.getByTestId("open-suitcase").click();
+  await expect(page.getByTestId("final-letter")).toContainText("Dear Liia");
   await page.getByTestId("seal-archive").click();
 }

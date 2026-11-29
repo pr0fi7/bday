@@ -3,7 +3,7 @@ import { clampStr, llmEnabled, llmText } from "@/lib/llm/server";
 import { SNACK_POOL, acceptAiLine, MAX_SNACK_LEN } from "@/missions/valeria/snacks";
 
 /**
- * Optional Claude writer for Valeria's snack-bribe gag: one NEW line in the same joke logic
+ * Optional Claude writer for Valeriia's snack-bribe gag: one NEW line in the same joke logic
  * (the dragon eats the snack; tempted / offended / philosophical; bribes never work, feelings do).
  * Returns {line:null} when Claude is off, fails, or writes something too long / too similar → the client
  * uses its offline no-repeat pool. Flavour only: nothing here affects validation. Never called in e2e.
@@ -11,19 +11,19 @@ import { SNACK_POOL, acceptAiLine, MAX_SNACK_LEN } from "@/missions/valeria/snac
 export const dynamic = "force-dynamic";
 
 const STAGE_CONTEXT: Record<string, string> = {
-  tennis: "Right now Valeria is playing a tennis game against the dragon (it telegraphs its leaps with its tail).",
-  kitchen: "Right now Valeria is baking an apple pie from an old scroll in the hotel kitchen.",
-  bridge: "Right now Valeria is reading a warm card about saying what you feel, before writing the dragon a letter.",
-  raven: "Right now Valeria must write the dragon a letter (how she feels, why, what she'd like, no blame) and send it by raven.",
-  done: "The dragon has just read Valeria's kind, clear letter and is now friendly: the snack is a thank-you, not a bribe. It is happy now.",
+  tennis: "Right now Valeriia is playing a tennis game against the dragon (it telegraphs its leaps with its tail).",
+  kitchen: "Right now Valeriia is baking an apple pie from an old scroll in the hotel kitchen.",
+  bridge: "Right now Valeriia is reading a warm card about saying what you feel, before writing the dragon a letter.",
+  raven: "Right now Valeriia must write the dragon a letter (how she feels, why, what she'd like, no blame) and send it by raven.",
+  done: "The dragon has just read Valeriia's kind, clear letter and is now friendly: the snack is a thank-you, not a bribe. It is happy now.",
 };
 
 const SYSTEM =
   "You write ONE short comic line (max 25 words, third person, present tense) for a party game. " +
   "Setting: a sulky but sweet sand-dragon stole the dessert buffet of the Grand Rotana resort in Sharm el-Sheikh because nobody invited it. " +
-  "Valeria, a monster hunter, offers it a snack as a bribe. The dragon ALWAYS eats the snack, and is tempted, offended or philosophical about it, " +
+  "Valeriia, a monster hunter, offers it a snack as a bribe. The dragon ALWAYS eats the snack, and is tempted, offended or philosophical about it, " +
   "but the bribe NEVER works: it keeps the buffet and keeps sulking. The running joke: snacks don't fix feelings, clear honest words do. " +
-  "Dry, playful, kind; no meanness toward Valeria. Output only the line, no quotes, no emoji, no preamble. " +
+  "Dry, playful, kind; no meanness toward Valeriia. Output only the line, no quotes, no emoji, no preamble. " +
   "Do not reference real books, films or series characters.";
 
 export async function GET() {

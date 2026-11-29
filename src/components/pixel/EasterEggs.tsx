@@ -7,7 +7,7 @@ const WORDS: Record<string, "dragon" | "cake"> = { dragon: "dragon", rawr: "drag
 
 /**
  * Purely decorative secrets (no gameplay impact):
- * - Konami code, or typing "dragon"/"rawr" anywhere (not in a text field): Valeria's dragon flies across the screen.
+ * - Konami code, or typing "dragon"/"rawr" anywhere (not in a text field): Valeriia's dragon flies across the screen.
  * - typing "cake": a parade of cakes.
  */
 export function EasterEggs() {

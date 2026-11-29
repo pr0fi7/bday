@@ -44,7 +44,7 @@ export interface Trait {
 export const TRAITS: Record<Role, Trait> = {
   OH1: { nick: "The Cannon", pass: 0.3, power: 3, blurb: "Best attacker. Passes like a fridge." },
   OH2: { nick: "Velcro", pass: 0.9, power: 2, blurb: "Glue hands in reception. Smart, not scary." },
-  L: { nick: "The Floor", pass: 0.95, power: 0, blurb: "Has never met a serve he didn't like." },
+  L: { nick: "The Floor", pass: 0.95, power: 0, blurb: "Passes everything. Libero: can't attack above the net, block or serve." },
   MB1: { nick: "Lightning", pass: 0.3, power: 3, blurb: "Fastest quick in the league." },
   MB2: { nick: "The Wall", pass: 0.3, power: 2, blurb: "Blocks well. Attacks politely." },
   OPP: { nick: "Diesel", pass: 0.45, power: 1, blurb: "Huge arm, empty tank in set 5. Gets dug." },
@@ -118,8 +118,9 @@ const lrJokes = [
 const fmt = (r: Role, z: Zone) => `${r} (zone ${z})`;
 
 /**
- * FIVB overlap check at the moment of the serve contact. Since the 2025 rules this binds the
- * RECEIVING team only (the serving team may stand anywhere on its own court), judged by the feet.
+ * FIVB overlap check at the moment of the serve contact, judged by the feet. Under the FIVB 2025 rule change the
+ * positional rule binds the RECEIVING team (the serving team may stand freely on its own court) — that is the
+ * situation of this puzzle (we receive), and it is the classic rule for the receiving team anyway.
  */
 export function checkOverlap(zones: Partial<Record<Role, Zone>>, pos: Partial<Record<Role, Pt>>): Fault[] {
   const byZone = new Map<Zone, Role>();
@@ -252,4 +253,15 @@ export function checkFormation(pos: Partial<Record<Role, Pt>>): { faults: Fault[
     { id: "setter", label: `Setter ≤ ${SETTER_MAX} m from ◎ (now ${sd.toFixed(1)} m)`, ok: sd <= SETTER_MAX },
   ];
   return { faults, goals, ok: goals.every((g) => g.ok), score };
+}
+
+/**
+ * The formation matters in the rally: the AI scouts us too and serves at our WEAKEST reception square.
+ * Its quality sets how big the green (A-pass) window of the pass meter is (see rally.ts `passWindow`).
+ */
+export function weakestSpot(pos: Partial<Record<Role, Pt>>): { q: number; who: Role | null; x: number; y: number } {
+  const { cells } = receptionMap(pos);
+  let worst = cells[0];
+  for (const c of cells) if (c.q < worst.q) worst = c;
+  return { q: worst.q, who: worst.who, x: worst.x + worst.w / 2, y: worst.y + worst.h / 2 };
 }

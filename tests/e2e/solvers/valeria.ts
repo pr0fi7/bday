@@ -7,8 +7,8 @@ async function playTennis(page: Page) {
     if (!(await court.isVisible().catch(() => false))) return;
     const at = Number(await court.getAttribute("data-at"));
     const tail = Number(await court.getAttribute("data-tail"));
-    const lunge = Math.max(0, Math.min(2, at + tail));
-    const aim = lunge === 0 ? 2 : 0; // two lanes away = winner; from the centre, pull it wide with a lob
+    const lunge = tail === 0 ? at : tail < 0 ? 0 : 2; // a wagging tail = it leaps all the way to that side
+    const aim = lunge === 0 ? 2 : 0; // two lanes away = winner; landing in the centre → a side lane gives a lob
     await page.getByTestId(`lane-${aim}`).click();
   }
 }

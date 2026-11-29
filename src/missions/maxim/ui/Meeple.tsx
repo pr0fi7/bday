@@ -26,10 +26,11 @@ export function Meeple({ group, size = 44, face }: { group: GroupId; size?: numb
 export function Scoreboard({
   verdicts,
   cost,
-  newsAck,
   accessOk,
   onPick,
+  top = 0,
 }: {
+  top?: number;
   verdicts: Record<GroupId, GroupVerdict>;
   cost: number;
   newsAck: boolean;
@@ -39,8 +40,8 @@ export function Scoreboard({
   const over = cost > BUDGET;
   const yes = GROUP_IDS.filter((g) => verdicts[g].accepts).length;
   return (
-    <div className="sticky top-0 z-20 bg-[#16382a]/95 backdrop-blur border-b-2 border-[#5b3a22] px-2 sm:px-3 py-1.5">
-      <div className="flex items-center gap-2 text-[11px] font-mono">
+    <div className="sticky z-20 bg-[#16382a]/95 backdrop-blur border-b-2 border-[#5b3a22] px-2 sm:px-3 py-1.5" style={{ top }}>
+      <div className="flex items-center gap-2 text-[13px] font-mono">
         <span className="text-[#d9a441]">💰</span>
         <div className="relative flex-1 h-3 rounded-full bg-black/40 overflow-hidden">
           <motion.div
@@ -76,7 +77,7 @@ export function Scoreboard({
                 <Meeple group={g} size={30} face={v.veto ? "⛔" : mood(v.score, v.accepts)} />
               </motion.span>
               <span className="flex-1 min-w-0">
-                <span className="flex justify-between text-[10px] leading-none text-[#f4ecd8]">
+                <span className="flex justify-between text-[12px] leading-none text-[#f4ecd8]">
                   <span className="truncate hidden min-[480px]:inline">{GROUPS[g].short}</span>
                   <b className={v.accepts ? "text-[#7CFC8A]" : "text-[#ffb3b3]"}>{v.accepts ? "YES" : "NO"}</b>
                 </span>

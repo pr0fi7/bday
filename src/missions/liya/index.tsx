@@ -2,13 +2,14 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMission, useMissionState } from "@/lib/game-engine/missionContext";
-import { DOG_NAME, FINAL_LETTER, IS_DEMO_CONTENT, MEMORIES } from "./content";
-import { ENTRANCE, FINAL_SPOT, envelopeSpot, roomById, spotById, type Spot } from "./apartment";
+import { DOG_NAME, FINAL_LETTER, MEMORIES, SISTER } from "./content";
+import { ENTRANCE, FINAL_SPOT, HUNT_SPOTS, POSTCARD_SPOTS, envelopeSpot, roomById, spotById, type Spot } from "./apartment";
 import {
   BLACK_BOX,
   BLITZ_ID,
   BLITZ_SECONDS,
   BLITZ_SIZE,
+  BOX_SECONDS,
   ENVELOPES,
   GRACE_SECONDS,
   MAIN_SECONDS,
@@ -26,7 +27,6 @@ import {
   WIN_SCORE,
   availableSectors,
   envelopeQuestion,
-  forcedSector,
   gameOver,
   isAnswered,
   isClosed,
@@ -35,12 +35,12 @@ import {
   spinsPlayed,
   type Records,
 } from "./chgk";
-import { formatCoords, isPinCorrect, type LatLon } from "./geo";
-import { initialOrder, isOrderCorrect } from "./timeline";
+import { isPinCorrect, nearestMemory, type LatLon } from "./geo";
+import { isOrderCorrect, tapOrder } from "./timeline";
 import type { LiyaEvidence } from "./validate";
 import { Apartment } from "./ui/Apartment";
 import { AtlasMap } from "./ui/Atlas";
-import { Passport, PostStamp, Postcard } from "./ui/Cards";
+import { Extras, Passport, PostStamp, Postcard } from "./ui/Cards";
 import { PhotoTimeline } from "./ui/Timeline";
 import { RoundTable, ScoreBoard, playGong, type SpinResult } from "./ui/RoundTable";
 import { AnswerBox, AttentionCard, QuestionHeader, QuestionText, ResultBanner, RuleLine, ViewersBadge, fmtClock } from "./ui/Question";
@@ -48,7 +48,6 @@ import { HAND, INK, PAPER, SERIF, TEAL, TERRACOTTA, TYPE, paperBg } from "./ui/t
 
 type Tab = "home" | "atlas" | "timeline";
 
-const memIndex = (id: string) => MEMORIES.findIndex((m) => m.id === id);
 const VIEWER_TOWNS = ["Zhytomyr", "Novosibirsk", "Lviv", "Haifa", "Tbilisi", "Kharkiv", "Riga"];
 
 /**
@@ -79,22 +78,30 @@ const maskAnswer = (a: string) =>
     .trim()
     .replace(/[A-Za-z]+/g, (w) => w[0] + "_".repeat(w.length - 1));
 
+/** Which postcards are won: round-table sectors that are closed + postcards found in the flat. */
+function wonMemoryIds(records: Records, searched: string[]): string[] {
+  const ids = new Set<string>();
+  for (const s of SECTORS) if (isClosed(s.id, records[s.id]) && MEMORIES[s.memoryIndex]) ids.add(MEMORIES[s.memoryIndex].id);
+  for (const s of POSTCARD_SPOTS) if (searched.includes(s.id) && s.postcard) ids.add(s.postcard);
+  return MEMORIES.filter((m) => ids.has(m.id)).map((m) => m.id);
+}
+
 export default function Mission() {
   const api = useMission();
   const [tab, setTab] = useMissionState<Tab>("tab", "home");
   const [searched, setSearched] = useMissionState<string[]>("searched", []);
-  // v2 keys: random draws changed the record shape (old saves are ignored, not misread)
-  const [records, setRecords] = useMissionState<Records>("chgk2", {});
+  // v3 keys: the round table shrank to three sectors (old saves are ignored, not misread)
+  const [records, setRecords] = useMissionState<Records>("chgk3", {});
   const [topAngle, setTopAngle] = useMissionState<number>("topAngle", 0);
-  const [storedCurrent, setCurrent] = useMissionState<string | null>("current2", null);
+  const [storedCurrent, setCurrent] = useMissionState<string | null>("current3", null);
   const [qStart, setQStart] = useMissionState<number | null>("qStart", null);
   const [carrying, setCarrying] = useMissionState<string | null>("carrying", null);
-  const [pins, setPins] = useMissionState<Record<string, LatLon>>("pins", {});
+  const [pins, setPins] = useMissionState<Record<string, LatLon>>("pins3", {});
   const [activeCard, setActiveCard] = useMissionState<string | null>("activeCard", null);
-  const [order, setOrder] = useMissionState<string[]>("order", initialOrder(MEMORIES));
-  const [timelineDone, setTimelineDone] = useMissionState<boolean>("timelineDone", false);
+  const [order, setOrder] = useMissionState<string[]>("order3", []);
+  const [timelineDone, setTimelineDone] = useMissionState<boolean>("timeline3", false);
   const [lastFound, setLastFound] = useMissionState<{ x: number; y: number }>("lastFound", ENTRANCE);
-  const [flags, setFlags] = useMissionState<{ sock?: boolean; viewers?: boolean }>("flags", {});
+  const [flags, setFlags] = useMissionState<{ meme?: boolean; viewers?: boolean; dogHelp?: boolean }>("flags3", {});
   const [letterOpen, setLetterOpen] = useMissionState<boolean>("letterOpen", false);
   const [qOpen, setQOpen] = useState(true);
   const [intro, setIntro] = useState(false);
@@ -106,6 +113,8 @@ export default function Mission() {
   const [toast, setToast] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const gongRung = useRef<string | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const planRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -116,37 +125,42 @@ export default function Mission() {
   // ── derived progress ──────────────────────────────────────────────
   const current = storedCurrent && sectorById(storedCurrent) ? storedCurrent : null;
   const found = ENVELOPES.filter((e) => searched.includes(envelopeSpot(e.id).id)).map((e) => e.id);
-  const answeredEnv = ENVELOPES.filter((e) => isAnswered(e.id, records[e.id])).map((e) => e.id);
-  const cards = ENVELOPES.filter((e) => answeredEnv.includes(e.id)).map((e) => MEMORIES[e.memoryIndex]).filter(Boolean);
+  const won = wonMemoryIds(records, searched);
+  const cards = MEMORIES.filter((m) => won.includes(m.id));
   const { experts, viewers } = score(records);
   const over = gameOver(records);
   const available = availableSectors(records, found);
-  const forceIndex = forcedSector(records, available);
   const pinnedOk = (id: string) => {
-    const m = MEMORIES[memIndex(id)];
-    return !!m && isPinCorrect(m, pins[id]);
+    const m = MEMORIES.find((x) => x.id === id);
+    return !!m && isPinCorrect(m, pins[id], MEMORIES);
   };
   const allPinned = MEMORIES.every((m) => pinnedOk(m.id));
-  const nextEnvelope = ENVELOPES.find((e) => !found.includes(e.id)) ?? null;
-  const targetSpot: Spot | null = nextEnvelope ? envelopeSpot(nextEnvelope.id) : timelineDone && over ? FINAL_SPOT : null;
-  const targetRoom = targetSpot?.room ?? null;
-  const dogAt = targetRoom ? roomById(targetRoom).dog : { x: 205, y: 120 };
-  const unpinned = cards.find((m) => !pinnedOk(m.id));
-  const active = cards.find((m) => m.id === activeCard) ?? unpinned ?? cards[0] ?? null;
+  const unlocked = over && allPinned && timelineDone;
 
   const sector = current ? sectorById(current) ?? null : null;
   const curRec = current ? records[current] : undefined;
   const curDone = !!current && isClosed(current, curRec);
   const isBlitz = sector?.kind === "blitz";
+  const boxHunt = sector?.kind === "box" && !curDone;
+  const nextHunt = HUNT_SPOTS.find((s) => !searched.includes(s.id)) ?? null;
+  const targetSpot: Spot | null = boxHunt
+    ? flags.dogHelp
+      ? spotById(BLACK_BOX.spot) ?? null
+      : null
+    : nextHunt ?? (unlocked ? FINAL_SPOT : null);
+  const targetRoom = targetSpot?.room ?? null;
+  const dogAt = targetRoom ? roomById(targetRoom).dog : { x: 205, y: 120 };
+  const unpinned = cards.find((m) => !pinnedOk(m.id));
+  const active = cards.find((m) => m.id === activeCard) ?? unpinned ?? cards[0] ?? null;
+
   /** the point is already decided (viewers) — the sector stays open only for its contents, no clock */
   const decided = !!curRec?.viewers;
-  const seconds = isBlitz ? BLITZ_SECONDS : MAIN_SECONDS + GRACE_SECONDS;
+  const seconds = isBlitz ? BLITZ_SECONDS : (sector?.kind === "box" ? BOX_SECONDS : MAIN_SECONDS) + GRACE_SECONDS;
   const grace = isBlitz ? 0 : GRACE_SECONDS;
   const remaining =
     qStart !== null && current && !curDone && !decided ? Math.min(seconds, Math.max(0, seconds - (now - qStart) / 1000)) : null;
   const timeUp = remaining === 0;
   const question = current ? envelopeQuestion(current, curRec) ?? null : null;
-  const envelope = current ? envelopeById(current) ?? null : null;
   const blitzIds = isBlitz ? curRec?.qs ?? [] : [];
   const blitzAnswers = isBlitz && Array.isArray(curRec?.answer) ? (curRec.answer as string[]) : [];
   const blitzStep = Math.min(blitzAnswers.length, BLITZ_SIZE - 1);
@@ -159,27 +173,29 @@ export default function Mission() {
 
   useEffect(() => {
     if (qStart === null || !current || curDone || decided) return;
-    const t = setInterval(() => setNow(Date.now()), 200);
+    const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, [qStart, current, curDone, decided]);
+
+  const firstViewersMeme = () => {
+    if (flags.viewers) return;
+    setFlags((f) => ({ ...f, viewers: true }));
+    setTimeout(() => api.interrupt(1), 1400);
+  };
 
   const giveViewers = (why: "gong" | "wrong") => {
     if (!current || records[current]?.viewers) return;
     setRecords((r) => ({ ...r, [current]: { ...r[current], viewers: true } }));
     const town = VIEWER_TOWNS[viewers % VIEWER_TOWNS.length];
-    const prize = current === BLACK_BOX.id ? "the sector" : "its postcard";
     setToast(
       why === "gong"
-        ? `🔔 ГОНГ! No answer — the point goes to a viewer from ${town}. Crack it anyway for ${prize}.`
-        : `📺 Неверно! A viewer from ${town} wins a book. Keep arguing — ${prize} is still in play.`,
+        ? `🔔 ГОНГ! The point goes to a viewer from ${town}. No clock now — crack it for the postcard.`
+        : `📺 Неверно! A viewer from ${town} wins a book. No clock now — keep trying for the postcard.`,
     );
-    if (!flags.viewers) {
-      setFlags((f) => ({ ...f, viewers: true }));
-      setTimeout(() => api.interrupt(1), 1400);
-    }
+    firstViewersMeme();
   };
 
-  /** Strict blitz: one miss or the gong ends it, the viewers take the point. */
+  /** Strict blitz: one miss or the gong ends it; the viewers take the point, the postcard is still released. */
   const loseBlitz = (why: "gong" | "wrong", given?: string) => {
     if (!current || records[current]?.viewers) return;
     setRecords((r) => {
@@ -191,17 +207,16 @@ export default function Mission() {
     setQStart(null);
     setResultFor(BLITZ_ID);
     setQOpen(true);
-    setToast(why === "gong" ? "🔔 ГОНГ! Time's up — the blitz goes to the viewers." : "📺 Неверно! The blitz is lost — all three or nothing.");
-    if (!flags.viewers) {
-      setFlags((f) => ({ ...f, viewers: true }));
-      setTimeout(() => api.interrupt(1), 1400);
-    }
+    const m = MEMORIES[sectorById(BLITZ_ID)!.memoryIndex];
+    if (m) setActiveCard(m.id);
+    setToast(why === "gong" ? "🔔 ГОНГ! Time's up — the blitz point goes to the viewers." : "📺 Неверно! All three or nothing — the point goes to the viewers.");
+    firstViewersMeme();
   };
 
   useEffect(() => {
     if (remaining === null || !current) return;
     const key = `${current}:${qStart}`;
-    // the minute is over: gong, then «Время! Ответ!» (envelopes / black box only)
+    // the minute is over: gong, then «Время! Ответ!» (envelope / black box only)
     if (!isBlitz && remaining <= GRACE_SECONDS && remaining > 0 && gongRung.current !== key) {
       gongRung.current = key;
       playGong();
@@ -220,12 +235,11 @@ export default function Mission() {
   // ── round table ───────────────────────────────────────────────────
   const onSpinEnd = (r: SpinResult) => {
     const s = SECTORS[r.index];
-    // draw this sector's question(s): never one already on the table, preferably never seen before
     const inGame = Object.values(records).flatMap((x) => [...(x?.q ? [x.q] : []), ...(x?.qs ?? [])]);
     const used = api.isTest ? [] : readUsed();
     const rnd = api.isTest ? seededRandom(spinsPlayed(records) + 1) : Math.random;
     if (s.kind === "envelope") {
-      const q = drawQuestion(envelopeById(s.id)!.theme, used, inGame, rnd);
+      const q = drawQuestion(used, inGame, rnd);
       setRecords((x) => ({ ...x, [s.id]: { q } }));
       if (!api.isTest) markUsed([q]);
     } else if (s.kind === "blitz") {
@@ -243,11 +257,11 @@ export default function Mission() {
     setResultFor(null);
     setCarrying(null);
     setQOpen(true);
-    if (r.skipped) setToast("That sector is already played or still empty — by the rules, the arrow moves on clockwise.");
+    if (r.skipped) setToast("That sector is played or still empty — by the rules, the arrow moves on clockwise.");
     if (!api.isTest) {
       setIntro(true);
       playGong(true);
-      setTimeout(() => setIntro(false), 900);
+      setTimeout(() => setIntro(false), 650);
     }
   };
 
@@ -257,13 +271,8 @@ export default function Mission() {
     setQOpen(true);
     setQStart(null);
     setCarrying(null);
-    const env = envelopeById(id);
-    if (env) {
-      const s = envelopeSpot(env.id);
-      setLastFound({ x: s.x + s.w / 2, y: s.y + s.h / 2 });
-      const m = MEMORIES[env.memoryIndex];
-      if (m) setActiveCard(m.id);
-    }
+    const m = MEMORIES[sectorById(id)?.memoryIndex ?? -1];
+    if (m) setActiveCard(m.id);
   };
 
   const answerMain = () => {
@@ -298,48 +307,64 @@ export default function Mission() {
       setCarrying(null);
       setWrongs((w) => w + 1);
       if (!decided) giveViewers("wrong");
-      setToast(`⬛ The box opens: ${item}. The studio laughs${decided ? "" : "; the viewers take the point"}. Try another object!`);
-      setQOpen(true);
+      setToast(`⬛ The box opens: ${item}. The studio laughs. Try another object — or tap ${DOG_NAME}.`);
     }
   };
 
   // ── apartment ─────────────────────────────────────────────────────
   const onSearch = (s: Spot) => {
     if (!searched.includes(s.id)) setSearched([...searched, s.id]);
-    const boxHunt = current === BLACK_BOX.id && !curDone;
-    if (boxHunt) setCarrying(s.id);
-    const carryNote = boxHunt ? ` You pick up ${s.item} for the black box.` : "";
+    if (boxHunt) {
+      setCarrying(s.id);
+      setNote(`🖐️ You pick up ${s.item}. Tap “Put it in the box” below — or pick something else.`);
+      return;
+    }
     if (s.envelope) {
       const env = envelopeById(s.envelope)!;
-      if (found.includes(env.id)) {
-        setNote(`📭 The ${s.label.toLowerCase()} is empty now — that envelope is already on the round table.${carryNote}`);
-      } else {
-        setNote(`📩 Hidden in the ${s.label.toLowerCase()}: ${env.title}! It goes straight onto the round table.${carryNote}`);
+      setNote(
+        found.includes(env.id)
+          ? `📭 The ${s.label.toLowerCase()} is empty now — the envelope is already on the round table.`
+          : `📩 Hidden in the ${s.label.toLowerCase()}: a sealed envelope with a ЧГК question! It goes straight onto the round table.`,
+      );
+      setLastFound({ x: s.x + s.w / 2, y: s.y + s.h / 2 });
+      return;
+    }
+    if (s.postcard) {
+      const m = MEMORIES.find((x) => x.id === s.postcard);
+      if (!searched.includes(s.id) && m) {
+        setNote(`📮 Under ${DOG_NAME}'s blanket: a postcard — “${m.title}”. ${DOG_NAME} looks extremely proud. It waits in the 🗺️ Atlas.`);
+        setActiveCard(m.id);
         setLastFound({ x: s.x + s.w / 2, y: s.y + s.h / 2 });
-      }
+      } else setNote(`🐶 Just ${DOG_NAME}'s bed now. He would like it back.`);
       return;
     }
     if (s.final) {
-      if (timelineDone && over) {
-        setNote("🧳 The suitcase clicks open. Under the luggage tags: a letter, in very familiar handwriting.");
+      if (unlocked) {
+        setNote("🧳 The suitcase clicks open. Under the luggage tags: a letter.");
+        setToast(null);
         setLetterOpen(true);
       } else {
-        setNote(`🧳 The old suitcase is locked. A luggage tag reads: “Finish the game and put the memories back in order.”${carryNote}`);
+        setNote("🧳 The old suitcase is locked. A luggage tag reads: “Finish the game, pin the postcards and put the memories in order.”");
       }
       return;
     }
-    setNote(`🔍 ${s.label}: ${s.decoy ?? "Nothing here."}${carryNote}`);
-    if (s.id === "shoes" && !flags.sock) {
-      setFlags((f) => ({ ...f, sock: true }));
+    setNote(`🔍 ${s.label}: ${s.decoy ?? "Nothing here."}`);
+    if (!flags.meme && !current) {
+      setFlags((f) => ({ ...f, meme: true }));
       api.interrupt(0);
     }
   };
 
   const onDog = () => {
+    if (boxHunt) {
+      setFlags((f) => ({ ...f, dogHelp: true }));
+      setNote(`🐾 ${DOG_NAME} trots into the hallway and sniffs at ${spotById(BLACK_BOX.spot)?.smell ?? "something"}. Subtle.`);
+      return;
+    }
     if (!targetSpot) {
       setNote(
         !over
-          ? `🐕 ${DOG_NAME} has found every envelope and is lying under the round table, waiting for the top to spin.`
+          ? `🐕 ${DOG_NAME} has found everything in the flat and is lying under the round table, waiting for the top to spin.`
           : !allPinned
             ? `🐕 ${DOG_NAME} is lying on the atlas. Pin every postcard on the map.`
             : `🐕 ${DOG_NAME} is staring at the photo timeline. Put the photos in order first.`,
@@ -347,42 +372,40 @@ export default function Mission() {
       return;
     }
     const room = roomById(targetSpot.room);
-    setNote(`🐾 ${DOG_NAME} trots off towards the ${room.name.toLowerCase()} and sniffs hard: ${targetSpot.smell ?? "something papery"}.`);
+    setNote(`🐾 ${DOG_NAME} trots off to the ${room.name.toLowerCase()} and sniffs at the glowing ${targetSpot.label.toLowerCase()}: ${targetSpot.smell ?? "something papery"}.`);
   };
 
   // ── atlas ─────────────────────────────────────────────────────────
   const onPin = (pt: LatLon) => {
     if (!active) return;
     if (pinnedOk(active.id)) {
-      setToast("That postcard is already pinned. Pick another one.");
+      setToast("That postcard is already pinned. Pick another stamp.");
       return;
     }
     setPins({ ...pins, [active.id]: pt });
-    if (isPinCorrect(active, pt)) {
-      setToast(`🛂 Stamp! ${active.city}, ${active.country}.`);
+    if (isPinCorrect(active, pt, MEMORIES)) {
+      setToast(`🛂 Stamp! ${active.place}, ${active.country}.`);
       const next = cards.find((m) => m.id !== active.id && !pinnedOk(m.id));
       if (next) setActiveCard(next.id);
     } else {
-      setToast(`✗ ${formatCoords(pt)} — nowhere near the postmark. Read the coordinates again.`);
+      const near = nearestMemory(MEMORIES, pt);
+      setToast(near ? "✗ Close to another memory, not this one — read the postcard again." : "✗ Nowhere near — read the postcard again and tap its country.");
     }
   };
 
   // ── timeline ──────────────────────────────────────────────────────
-  const move = (from: number, to: number) => {
-    const a = [...order];
-    const [x] = a.splice(from, 1);
-    a.splice(to, 0, x);
-    setOrder(a);
-  };
   const checkTimeline = () => {
     if (isOrderCorrect(MEMORIES, order)) {
       setTimelineDone(true);
-      setToast(over ? `🐾 ${DOG_NAME} sprints to the bedroom. Follow the paw prints!` : "📎 Timeline pinned! Finish the round table, then the suitcase opens.");
-    } else setToast("The dates don't line up. Restore each smudged timestamp from its ticket stub, then sort oldest → newest.");
+      setToast(over ? `🐾 ${DOG_NAME} sprints to the bedroom. The suitcase is open!` : "📎 Timeline pinned! Finish the round table, then the suitcase opens.");
+    } else {
+      setOrder([]);
+      setToast("✗ The dates don't line up. Read the tickets and tap again, oldest first.");
+    }
   };
 
   const seal = () => {
-    const ev: LiyaEvidence = { chgk: records, pins, order };
+    const ev: LiyaEvidence = { chgk: records, searched, pins, order };
     const r = api.submit(ev);
     setSubmitError(r.ok ? null : r.reason);
   };
@@ -393,34 +416,32 @@ export default function Mission() {
     { id: "timeline", label: "📷 Timeline", locked: !allPinned, badge: timelineDone ? "✓" : "🔒" },
   ];
 
-  // ── stage indicator: one line that always says what to do next ─────
-  const boxHunt = sector?.kind === "box" && !curDone;
+  // ── objective: one line that always says what to do next ──────────
   const stages: { icon: string; label: string; done: boolean }[] = [
-    { icon: "🐾", label: "Envelopes", done: found.length === ENVELOPES.length },
+    { icon: "🐾", label: "Flat", done: !nextHunt },
     { icon: "🦉", label: "Round table", done: over },
-    { icon: "🗺️", label: "Postcards", done: allPinned },
+    { icon: "🗺️", label: "Map", done: allPinned },
     { icon: "📷", label: "Photos", done: timelineDone },
     { icon: "💌", label: "Letter", done: false },
   ];
   const stageIdx = Math.max(0, stages.findIndex((st) => !st.done));
-  const objective: { text: string; tab: Tab } = boxHunt
-    ? { text: "Чёрный ящик: tap furniture in the flat to pick up the hidden object, then “Put it in the box”.", tab: "home" }
-    : !over && found.length === 0 && answeredEnv.length === 0
-      ? { text: `Tap ${DOG_NAME} 🐕 and follow the paw prints to the envelopes — or spin the top right away.`, tab: "home" }
+  type Objective = { text: string; tab: Tab; table?: boolean };
+  const objective: Objective = boxHunt
+    ? { text: `Чёрный ящик: tap furniture in the flat to pick up the hidden object, then “Put it in the box”. Stuck? Tap ${DOG_NAME}.`, tab: "home" }
+    : nextHunt
+      ? { text: `Tap ${DOG_NAME} 🐕, then tap the glowing ${nextHunt.label.toLowerCase()} he sniffs at.`, tab: "home" }
       : !over
-        ? available.length > 0
-          ? { text: `Spin the top 🌀 — the arrow picks the question. ${found.length < ENVELOPES.length ? `(${ENVELOPES.length - found.length} envelope(s) still hidden in the flat.)` : ""}`, tab: "home" }
-          : { text: `Every sector on the table is played — follow ${DOG_NAME}'s paw prints to the next envelope.`, tab: "home" }
+        ? { text: "Spin the top 🌀 — the arrow picks the next sector: ✉️ envelope, ⬛ Чёрный ящик or ⚡ Блиц.", tab: "home", table: true }
         : !allPinned
-          ? { text: "Pin every won postcard on the map where its postmark says.", tab: "atlas" }
+          ? { text: "Pin each won postcard on the map: pick a stamp, then tap the place it describes.", tab: "atlas" }
           : !timelineDone
-            ? { text: "Hang the photos oldest → newest (the ticket stubs restore the smudged dates).", tab: "timeline" }
+            ? { text: "Tap the photos from oldest to newest (read the tickets), then pin the timeline.", tab: "timeline" }
             : { text: `${DOG_NAME} is sitting on the old suitcase in the bedroom — open it.`, tab: "home" };
 
   const resultSector = resultFor ? sectorById(resultFor) : null;
-  const resultEnvelope = resultFor ? envelopeById(resultFor) ?? null : null;
   const resultQuestion = resultFor ? envelopeQuestion(resultFor, records[resultFor]) ?? null : null;
   const resultRec = resultFor ? records[resultFor] : undefined;
+  const resultMemory = resultSector ? MEMORIES[resultSector.memoryIndex] : undefined;
   const blitzLost = resultSector?.kind === "blitz" && !isAnswered(BLITZ_ID, resultRec);
   const blitzReview =
     resultSector?.kind === "blitz" ? (
@@ -430,7 +451,7 @@ export default function Mission() {
           const given = Array.isArray(resultRec?.answer) ? (resultRec.answer as string[])[i] : undefined;
           const ok = !!b && given !== undefined && checkQuestion(b, given);
           return (
-            <span key={id} className="block text-xs">
+            <span key={id} className="block text-[13px]">
               {ok ? "✅" : given !== undefined ? "❌" : i === ((resultRec?.answer as string[] | undefined)?.length ?? 0) ? "🔔" : "·"} {b?.text} → <b>{b?.answer}</b>
               {given !== undefined && !ok ? <i> (you: “{given}”)</i> : null}
             </span>
@@ -441,35 +462,34 @@ export default function Mission() {
   const modalOpen = (!!resultSector || (!!sector && !curDone && qOpen)) && !letterOpen;
   const tableStatus = over
     ? experts >= WIN_SCORE
-      ? "🦉✨ 6 : 0 — Хрустальная сова! The crystal owl is yours."
+      ? `🦉✨ ${WIN_SCORE} : 0 — Хрустальная сова! The crystal owl is yours.`
       : `Игра окончена! Знатоки ${experts} : ${viewers} Телезрители.`
     : current && !curDone
       ? "A question is in play."
       : available.length === 0
-        ? `Every sector on the table is played — follow ${DOG_NAME} to the next envelope.`
-        : "Spin the top: the arrow picks the next envelope.";
+        ? `Every sector on the table is played — follow ${DOG_NAME} to the envelope.`
+        : "Spin the top: the arrow picks the next sector.";
+
+  const goObjective = () => {
+    if (objective.tab !== tab) setTab(objective.tab);
+    else if (objective.table) tableRef.current?.scrollIntoView({ behavior: api.isTest ? "auto" : "smooth", block: "center" });
+  };
+  const showGo = objective.tab !== tab || (!!objective.table && tab === "home");
 
   return (
     <div className="min-h-[calc(100vh-48px)] w-full overflow-x-hidden" style={{ ...paperBg, color: INK }}>
       <div className="mx-auto max-w-6xl px-3 sm:px-5 py-3 sm:py-5 flex flex-col gap-3">
-        <header className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <div className="text-[10px] tracking-[.3em] uppercase opacity-70" style={{ fontFamily: TYPE }}>
-              Что? Где? Когда? · memory archive Nº LIYA-0001
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black italic leading-tight" style={{ fontFamily: SERIF }}>
-              The Keeper of Memories
-            </h1>
+        <header>
+          <div className="text-[11px] tracking-[.25em] uppercase opacity-70" style={{ fontFamily: TYPE }}>
+            Что? Где? Когда? · memory archive · {SISTER}
           </div>
-          {IS_DEMO_CONTENT && api.isOrganizer && (
-            <span className="text-[10px] px-2 py-1 rounded bg-yellow-200 border border-yellow-600" style={{ fontFamily: TYPE }}>
-              DEMO memories — edit src/missions/liya/content.ts
-            </span>
-          )}
+          <h1 className="text-2xl sm:text-3xl font-black italic leading-tight" style={{ fontFamily: SERIF }}>
+            The Keeper of Memories
+          </h1>
         </header>
 
         <div className="rounded-lg px-3 py-2 flex flex-col gap-1.5 shadow" style={{ background: "#fffaf0", borderLeft: `4px solid ${TERRACOTTA}` }} data-testid="objective">
-          <ol className="flex items-center gap-1 text-[10px] sm:text-xs" style={{ fontFamily: TYPE }} aria-label="Stages">
+          <ol className="flex items-center gap-1 text-[11px] sm:text-xs" style={{ fontFamily: TYPE }} aria-label="Stages">
             {stages.map((st, i) => (
               <li
                 key={st.label}
@@ -488,18 +508,18 @@ export default function Mission() {
             </li>
           </ol>
           <div className="flex items-center gap-2">
-            <p className="text-sm sm:text-base flex-1 min-w-0" style={{ fontFamily: SERIF }}>
+            <p className="text-[15px] sm:text-base flex-1 min-w-0 leading-snug" style={{ fontFamily: SERIF }} data-testid="objective-text">
               {objective.text}
             </p>
-            {objective.tab !== tab && (
+            {showGo && (
               <button
                 type="button"
-                onClick={() => setTab(objective.tab)}
-                className="shrink-0 px-3 py-2 min-h-[40px] rounded-lg font-bold text-white text-sm"
+                onClick={goObjective}
+                className="shrink-0 px-3 py-2 min-h-[44px] rounded-lg font-bold text-white text-sm"
                 style={{ background: TEAL }}
-                data-testid="objective-go"
+                data-testid={objective.tab !== tab ? "objective-go" : "objective-table"}
               >
-                Go →
+                {objective.tab !== tab ? "Go →" : "Table ↓"}
               </button>
             )}
           </div>
@@ -513,7 +533,7 @@ export default function Mission() {
               disabled={t.locked}
               onClick={() => setTab(t.id)}
               data-testid={`tab-${t.id}`}
-              className="rounded-t-lg px-1.5 sm:px-3 py-2 text-xs sm:text-sm font-bold border-b-4 disabled:opacity-40 transition-colors"
+              className="rounded-t-lg px-1.5 sm:px-3 py-2 min-h-[44px] text-[13px] sm:text-sm font-bold border-b-4 disabled:opacity-40 transition-colors"
               style={{
                 fontFamily: SERIF,
                 background: tab === t.id ? PAPER : "rgba(255,255,255,.35)",
@@ -521,7 +541,7 @@ export default function Mission() {
               }}
             >
               <span className="block truncate">{t.label}</span>
-              <span className="block text-[10px] opacity-70" style={{ fontFamily: TYPE }}>
+              <span className="block text-[11px] opacity-70" style={{ fontFamily: TYPE }}>
                 {t.locked ? "🔒 locked" : t.badge}
               </span>
             </button>
@@ -531,52 +551,49 @@ export default function Mission() {
         {tab === "home" && (
           <section className="grid gap-4 lg:grid-cols-[1fr_360px]">
             <div className="flex flex-col gap-3 min-w-0">
-              <div className="rounded-xl p-1.5 sm:p-2 shadow-lg" style={{ background: "#fffaf0" }}>
+              <div className="rounded-xl p-1.5 sm:p-2 shadow-lg scroll-mt-14" style={{ background: "#fffaf0" }} ref={planRef}>
                 <Apartment
                   searched={searched}
-                  openedEnvelopes={answeredEnv}
+                  openedEnvelopes={found}
                   targetRoom={targetRoom}
                   fromPoint={lastFound}
                   dogAt={dogAt}
-                  finalUnlocked={timelineDone && over}
+                  glowSpot={boxHunt ? (flags.dogHelp ? BLACK_BOX.spot : null) : targetSpot?.id ?? null}
+                  carrying={boxHunt ? carrying : null}
                   onSearch={onSearch}
                   onDog={onDog}
                   isTest={api.isTest}
                 />
               </div>
               {note && (
-                <div
-                  className="rounded-lg px-3 py-2 text-sm shadow"
-                  style={{ background: "#fffaf0", fontFamily: SERIF, borderLeft: `4px solid ${TEAL}` }}
-                  data-testid="search-note"
-                >
+                <div className="rounded-lg px-3 py-2 text-[15px] shadow" style={{ background: "#fffaf0", fontFamily: SERIF, borderLeft: `4px solid ${TEAL}` }} data-testid="search-note">
                   {note}
                 </div>
               )}
-              {timelineDone && over && (
+              {cards.length > 0 && !over && (
+                <div className="flex items-center gap-2 text-[13px]" style={{ fontFamily: TYPE }} data-testid="won-postcards">
+                  <span>Postcards won:</span>
+                  {cards.map((m) => (
+                    <PostStamp key={m.id} m={m} size={28} />
+                  ))}
+                  <span className="opacity-60">{cards.length}/4</span>
+                </div>
+              )}
+              {unlocked && (
                 <button
                   type="button"
                   onClick={() => onSearch(FINAL_SPOT)}
-                  className="self-start px-4 py-2 rounded-lg font-bold text-white animate-pulse"
-                  style={{ background: TERRACOTTA }}
+                  className="self-start px-5 py-3 min-h-[44px] rounded-lg font-bold text-white animate-pulse"
+                  style={{ background: TERRACOTTA, fontFamily: SERIF }}
                   data-testid="open-suitcase"
                 >
                   🧳 Open the old suitcase
                 </button>
               )}
             </div>
-            <aside className="flex flex-col items-center gap-3 min-w-0">
+            <aside className="flex flex-col items-center gap-3 min-w-0" ref={tableRef} id="liya-table">
               <ScoreBoard experts={experts} viewers={viewers} />
-              <RoundTable
-                records={records}
-                available={available}
-                found={found}
-                angle={topAngle}
-                disabled={over || (!!current && !curDone)}
-                isTest={api.isTest}
-                forceIndex={forceIndex}
-                onSpinEnd={onSpinEnd}
-              />
+              <RoundTable records={records} available={available} found={found} angle={topAngle} disabled={over || (!!current && !curDone)} isTest={api.isTest} onSpinEnd={onSpinEnd} />
               <p className="text-sm text-center" style={{ fontFamily: SERIF }} data-testid="table-status" data-over={over ? "1" : "0"}>
                 {tableStatus}
               </p>
@@ -586,13 +603,7 @@ export default function Mission() {
                 </motion.div>
               )}
               {over && !allPinned && (
-                <button
-                  type="button"
-                  onClick={() => setTab("atlas")}
-                  className="px-4 py-2 rounded-lg font-bold text-white"
-                  style={{ background: TEAL }}
-                  data-testid="goto-atlas"
-                >
+                <button type="button" onClick={() => setTab("atlas")} className="px-4 py-3 min-h-[44px] rounded-lg font-bold text-white" style={{ background: TEAL }} data-testid="goto-atlas">
                   Postcards won → open the atlas 🗺️
                 </button>
               )}
@@ -601,61 +612,61 @@ export default function Mission() {
         )}
 
         {tab === "atlas" && (
-          <section className="grid gap-4 lg:grid-cols-[360px_1fr]">
-            <div className="flex flex-col gap-3 min-w-0">
-              <div className="flex gap-2 flex-wrap">
+          <section className="grid gap-3 lg:gap-4 lg:grid-cols-[1fr_1.1fr]">
+            <div className="min-w-0 flex flex-col gap-2 lg:order-2">
+              <div className="flex gap-1.5 flex-wrap items-center">
                 {cards.map((m) => (
                   <button
                     key={m.id}
                     type="button"
                     onClick={() => setActiveCard(m.id)}
                     data-testid={`atlas-card-${m.id}`}
-                    className="rounded-md p-1 border-2"
+                    className="rounded-md p-1 border-2 min-w-[44px] min-h-[44px]"
                     style={{ borderColor: active?.id === m.id ? TERRACOTTA : "transparent", background: "rgba(255,255,255,.5)" }}
                     aria-label={`Select postcard ${m.title}`}
+                    aria-pressed={active?.id === m.id}
                   >
                     <div className="relative">
-                      <PostStamp m={m} size={40} />
+                      <PostStamp m={m} size={36} />
                       {pinnedOk(m.id) && <span className="absolute -top-1 -right-1 text-sm">✅</span>}
                     </div>
                   </button>
                 ))}
+                {cards.length < 4 && (
+                  <span className="text-[13px] italic opacity-70" style={{ fontFamily: SERIF }}>
+                    +{4 - cards.length} still sealed at the round table
+                  </span>
+                )}
               </div>
               {active && (
-                <>
-                  <Postcard key={active.id} m={active} revealed={pinnedOk(active.id)} startBack />
-                  <p className="text-sm" style={{ fontFamily: SERIF }} data-testid="atlas-instruction">
-                    {pinnedOk(active.id) ? (
-                      <>
-                        ✓ <b>{active.city}</b> is pinned and stamped. {unpinned ? "Pick the next postcard." : ""}
-                      </>
-                    ) : (
-                      <>
-                        Read the postmark and the landmark clue (tap the card to flip it), then <b>tap that spot on the map</b>.
-                      </>
-                    )}
-                  </p>
-                </>
-              )}
-              {cards.length < 4 && (
-                <p className="text-xs italic opacity-70" style={{ fontFamily: SERIF }}>
-                  {4 - cards.length} postcard(s) still sealed — win their envelopes at the round table.
+                <p className="text-[15px] leading-snug" style={{ fontFamily: SERIF }} data-testid="atlas-instruction">
+                  {pinnedOk(active.id) ? (
+                    <>
+                      ✓ <b>{active.title}</b> — {active.markerNote}. {unpinned ? "Pick the next stamp." : ""}
+                    </>
+                  ) : (
+                    <>
+                      Where was <b>“{active.title}”</b>? Read the postcard, then <b>tap that place on the map</b> (country names help).
+                    </>
+                  )}
                 </p>
               )}
+              <AtlasMap memories={MEMORIES} pins={pins} isCorrect={pinnedOk} activeId={active?.id ?? null} onPin={onPin} />
               {allPinned && (
                 <button
                   type="button"
                   onClick={() => setTab("timeline")}
-                  className="self-start px-4 py-2 rounded-lg font-bold text-white"
+                  className="self-start px-4 py-3 min-h-[44px] rounded-lg font-bold text-white"
                   style={{ background: TEAL }}
                   data-testid="goto-timeline"
                 >
-                  Passport full → rebuild the photo timeline 📷
+                  Passport full → put the photos in order 📷
                 </button>
               )}
             </div>
-            <div className="min-w-0 flex flex-col gap-2">
-              <AtlasMap memories={MEMORIES} pins={pins} isCorrect={pinnedOk} activeId={active?.id ?? null} onPin={onPin} />
+            <div className="flex flex-col gap-3 min-w-0 lg:order-1">
+              {active && <Postcard key={active.id} m={active} revealed={pinnedOk(active.id)} />}
+              {active && pinnedOk(active.id) && <Extras m={active} />}
               <Passport memories={MEMORIES} stamped={pinnedOk} />
             </div>
           </section>
@@ -663,10 +674,17 @@ export default function Mission() {
 
         {tab === "timeline" && (
           <section className="flex flex-col gap-3">
-            <p className="text-sm" style={{ fontFamily: HAND }}>
-              The camera dates got wet — each ticket stub holds the missing part.
+            <p className="text-[15px]" style={{ fontFamily: SERIF }}>
+              {timelineDone ? "Our story, in order:" : "Tap the four photos from oldest to newest — each ticket tells you when. Tap a numbered photo to take it back."}
             </p>
-            <PhotoTimeline memories={MEMORIES} order={order} solved={timelineDone} onMove={move} onCheck={checkTimeline} isTest={api.isTest} />
+            <PhotoTimeline
+              memories={MEMORIES}
+              order={order}
+              solved={timelineDone}
+              onTap={(id) => setOrder(tapOrder(order, id))}
+              onCheck={checkTimeline}
+              onClear={() => setOrder([])}
+            />
             {timelineDone && (
               <button
                 type="button"
@@ -678,25 +696,32 @@ export default function Mission() {
                       : `🐾 ${DOG_NAME} sits by the round table: finish the game first.`,
                   );
                 }}
-                className="self-center px-4 py-2 rounded-lg font-bold text-white"
+                className="self-center px-5 py-3 min-h-[44px] rounded-lg font-bold text-white"
                 style={{ background: TEAL }}
                 data-testid="goto-suitcase"
               >
-                {over ? `Follow ${DOG_NAME} to the bedroom 🐾` : "Back to the round table 🦉"}
+                {over ? `Follow ${DOG_NAME} to the suitcase 🐾` : "Back to the round table 🦉"}
               </button>
+            )}
+            {timelineDone && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {MEMORIES.filter((m) => m.extras.length > 0).map((m) => (
+                  <Extras key={m.id} m={m} />
+                ))}
+              </div>
             )}
           </section>
         )}
       </div>
 
-      {/* question in play, minimised (black box hunt or a closed card) */}
+      {/* question in play, minimised (black-box hunt or a closed card) */}
       {sector && !curDone && !qOpen && !letterOpen && (
         <div
           className="fixed z-30 bottom-2 left-1/2 -translate-x-1/2 w-[calc(100%-16px)] max-w-lg rounded-xl px-3 py-2 shadow-2xl flex items-center gap-2 text-white"
           style={{ background: "#1f2a44", border: "1px solid #e0b85a" }}
           data-testid="question-banner"
         >
-          <div className="flex flex-col min-w-0 flex-1 text-xs" style={{ fontFamily: TYPE }}>
+          <div className="flex flex-col min-w-0 flex-1 text-[13px]" style={{ fontFamily: TYPE }}>
             <span className="truncate">
               {sector.icon} {sector.label}{" "}
               {remaining !== null && `· ${remaining > grace ? fmtClock(remaining - grace) : remaining > 0 ? `ОТВЕТ! ${Math.ceil(remaining)}` : "🔔"}`}
@@ -708,23 +733,11 @@ export default function Mission() {
             )}
           </div>
           {sector.kind === "box" && carrying && (
-            <button
-              type="button"
-              onClick={putInBox}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold"
-              style={{ background: "#0b0b0b", border: "1px solid #e0b85a" }}
-              data-testid="box-submit"
-            >
+            <button type="button" onClick={putInBox} className="px-3 py-2 min-h-[44px] rounded-lg text-[13px] font-bold" style={{ background: "#0b0b0b", border: "1px solid #e0b85a" }} data-testid="box-submit">
               ⬛ Put it in the box
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setQOpen(true)}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold"
-            style={{ background: TERRACOTTA }}
-            data-testid="question-reopen"
-          >
+          <button type="button" onClick={() => setQOpen(true)} className="px-3 py-2 min-h-[44px] rounded-lg text-[13px] font-bold" style={{ background: TERRACOTTA }} data-testid="question-reopen">
             Question
           </button>
         </div>
@@ -740,7 +753,7 @@ export default function Mission() {
             exit={{ opacity: 0 }}
           >
             <div
-              className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl p-3 sm:p-5 shadow-2xl flex flex-col gap-3"
+              className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-xl p-3 sm:p-5 shadow-2xl flex flex-col gap-3"
               style={{ ...paperBg, color: INK }}
               data-testid="question-modal"
               data-sector={resultSector?.id ?? sector?.id}
@@ -757,21 +770,21 @@ export default function Mission() {
                       (resultSector.kind === "box"
                         ? BLACK_BOX.comment
                         : blitzLost
-                          ? "ЧГК blitz rules: all three or nothing. Next game, the blitz draws three new ones."
+                          ? "ЧГК blitz rules: all three or nothing. The postcard is yours anyway."
                           : "Three for three in twenty-second bursts. The tutor approves.")
                     }
                   />
-                  {resultEnvelope && MEMORIES[resultEnvelope.memoryIndex] && (
-                    <div className="flex items-center gap-3 rounded-lg p-2" style={{ background: "rgba(255,255,255,.55)" }}>
-                      <PostStamp m={MEMORIES[resultEnvelope.memoryIndex]} size={44} />
-                      <p className="text-sm font-bold" style={{ fontFamily: SERIF }}>
-                        ✉️ The envelope opens — a postcard with no city, only a postmark. It waits for you in the 🗺️ Atlas.
+                  {resultMemory && (
+                    <div className="flex items-center gap-3 rounded-lg p-2" style={{ background: "rgba(255,255,255,.55)" }} data-testid="postcard-released">
+                      <PostStamp m={resultMemory} size={44} />
+                      <p className="text-[15px] font-bold" style={{ fontFamily: SERIF }}>
+                        ✉️ A postcard is released: “{resultMemory.title}”. It waits for you in the 🗺️ Atlas.
                       </p>
                     </div>
                   )}
                   {gameOver(records) && (
                     <div className="rounded-lg px-3 py-2 text-center text-white" style={{ background: "#1f2a44", fontFamily: SERIF }} data-testid="game-over-line">
-                      {experts >= WIN_SCORE ? "🦉✨ 6 : 0 — Хрустальная сова! The crystal owl is yours." : `Игра окончена! Знатоки ${experts} : ${viewers} Телезрители.`}
+                      {experts >= WIN_SCORE ? `🦉✨ ${WIN_SCORE} : 0 — Хрустальная сова! The crystal owl is yours.` : `Игра окончена! Знатоки ${experts} : ${viewers} Телезрители.`}
                     </div>
                   )}
                   <button
@@ -779,13 +792,13 @@ export default function Mission() {
                     onClick={() => {
                       setResultFor(null);
                       setCurrent(null);
-                      if (gameOver(records) && !allPinned) setTab("atlas");
+                      if (gameOver(records) && !nextHunt && !allPinned) setTab("atlas");
                     }}
-                    className="self-end px-5 py-2 rounded-lg font-bold text-white"
+                    className="self-end px-5 py-3 min-h-[44px] rounded-lg font-bold text-white"
                     style={{ background: TEAL }}
                     data-testid="question-done"
                   >
-                    {gameOver(records) ? (allPinned ? "Game over → back to the flat" : "Game over → pin the postcards 🗺️") : "Back to the table →"}
+                    {gameOver(records) ? (nextHunt ? "Game over → back to the flat" : allPinned ? "Game over → back to the flat" : "Game over → pin the postcards 🗺️") : "Back to the table →"}
                   </button>
                 </>
               ) : sector && intro ? (
@@ -794,7 +807,7 @@ export default function Mission() {
                 <>
                   <QuestionHeader
                     sector={sector}
-                    sub={isBlitz ? `${blitzStep + 1}/${BLITZ_SIZE}` : envelope && question ? THEME_LABEL[question.theme] : undefined}
+                    sub={isBlitz ? `${blitzStep + 1}/${BLITZ_SIZE}` : question ? THEME_LABEL[question.theme] : undefined}
                     remaining={remaining}
                     seconds={seconds}
                     grace={grace}
@@ -802,13 +815,7 @@ export default function Mission() {
                   />
                   <RuleLine kind={sector.kind} decided={decided} />
                   {!isBlitz && remaining !== null && remaining <= GRACE_SECONDS && remaining > 0 && (
-                    <motion.p
-                      initial={{ scale: 0.8 }}
-                      animate={{ scale: 1 }}
-                      className="text-center font-black italic text-lg"
-                      style={{ fontFamily: SERIF, color: TERRACOTTA }}
-                      data-testid="answer-call"
-                    >
+                    <motion.p initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="text-center font-black italic text-lg" style={{ fontFamily: SERIF, color: TERRACOTTA }} data-testid="answer-call">
                       🔔 Время! Ответ! — {sector.kind === "box" ? "put your object in the box" : "type your final answer"} now.
                     </motion.p>
                   )}
@@ -817,29 +824,22 @@ export default function Mission() {
                       <QuestionText text={question.text} />
                       {decided && <ViewersBadge prize="its postcard" />}
                       {(wrongs > 0 || api.hintLevel >= 2) && (
-                        <p className="text-xs italic" style={{ fontFamily: SERIF }} data-testid="nudge">
+                        <p className="text-[13px] italic" style={{ fontFamily: SERIF }} data-testid="nudge">
                           🦉 {question.nudge}
                           {api.hintLevel >= 3 && <b className="not-italic tracking-wider"> · {maskAnswer(question.answer)}</b>}
                         </p>
                       )}
-                      <AnswerBox
-                        value={input}
-                        onChange={setInput}
-                        onSubmit={answerMain}
-                        locked={timeUp}
-                        label={!decided && remaining !== null && remaining <= GRACE_SECONDS ? "Ответ!" : "Answer"}
-                      />
+                      <AnswerBox value={input} onChange={setInput} onSubmit={answerMain} locked={timeUp} label={!decided && remaining !== null && remaining <= GRACE_SECONDS ? "Ответ!" : "Answer"} />
+                      <p className="text-[13px] opacity-70" style={{ fontFamily: SERIF }}>
+                        One word (or the two words asked for) — not a list of guesses.
+                      </p>
                     </>
                   )}
                   {isBlitz && blitzQ && (
                     <>
                       <div className="flex gap-1" data-testid="blitz-progress" data-step={blitzStep}>
                         {Array.from({ length: BLITZ_SIZE }, (_, i) => (
-                          <span
-                            key={i}
-                            className="h-1.5 flex-1 rounded-full"
-                            style={{ background: i < blitzAnswers.length ? TEAL : i === blitzStep ? "#e0b85a" : INK + "22" }}
-                          />
+                          <span key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i < blitzAnswers.length ? TEAL : i === blitzStep ? "#e0b85a" : INK + "22" }} />
                         ))}
                       </div>
                       <QuestionText key={blitzQ.id} text={blitzQ.text} />
@@ -848,13 +848,13 @@ export default function Mission() {
                   )}
                   {sector.kind === "box" && (
                     <>
-                      <div className="flex justify-center text-6xl py-1" aria-hidden>
+                      <div className="flex justify-center text-5xl py-1" aria-hidden>
                         ⬛
                       </div>
                       <QuestionText text={BLACK_BOX.text} />
-                      {decided && <ViewersBadge prize="the sector" />}
+                      {decided && <ViewersBadge prize="its postcard" />}
                       {(wrongs > 0 || api.hintLevel >= 2) && (
-                        <p className="text-xs italic" style={{ fontFamily: SERIF }} data-testid="nudge">
+                        <p className="text-[13px] italic" style={{ fontFamily: SERIF }} data-testid="nudge">
                           🦉 {BLACK_BOX.nudge}
                         </p>
                       )}
@@ -864,21 +864,16 @@ export default function Mission() {
                           onClick={() => {
                             setQOpen(false);
                             setTab("home");
+                            setTimeout(() => planRef.current?.scrollIntoView({ behavior: api.isTest ? "auto" : "smooth", block: "center" }), 50);
                           }}
-                          className="px-4 py-2 rounded-lg font-bold text-white"
+                          className="px-4 py-3 min-h-[44px] rounded-lg font-bold text-white"
                           style={{ background: TEAL, fontFamily: SERIF }}
                           data-testid="box-search"
                         >
                           🔍 Search the flat
                         </button>
                         {carrying && !timeUp && (
-                          <button
-                            type="button"
-                            onClick={putInBox}
-                            className="px-4 py-2 rounded-lg font-bold text-white"
-                            style={{ background: "#0b0b0b", fontFamily: SERIF }}
-                            data-testid="box-submit-modal"
-                          >
+                          <button type="button" onClick={putInBox} className="px-4 py-3 min-h-[44px] rounded-lg font-bold text-white" style={{ background: "#0b0b0b", fontFamily: SERIF }} data-testid="box-submit-modal">
                             ⬛ Put {spotById(carrying)?.item} in the box
                           </button>
                         )}
@@ -892,68 +887,78 @@ export default function Mission() {
         )}
       </AnimatePresence>
 
-      {/* final letter */}
+      {/* final letter: the suitcase opens, the letter slides out */}
       <AnimatePresence>
-        {letterOpen && timelineDone && over && (
+        {letterOpen && unlocked && (
           <motion.div
             className="fixed inset-0 z-40 bg-black/70 flex items-center justify-center p-2 sm:p-4"
             initial={api.isTest ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            onClick={(e) => e.target === e.currentTarget && setLetterOpen(false)}
           >
-            <motion.div
-              initial={api.isTest ? false : { y: 40, rotate: -2, opacity: 0 }}
-              animate={{ y: 0, rotate: -0.5, opacity: 1 }}
-              transition={{ duration: 0.8 }}
-              className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-md p-5 sm:p-8 shadow-2xl"
-              style={{
-                background: "#fffaf0",
-                backgroundImage: "repeating-linear-gradient(0deg, transparent 0 27px, rgba(42,127,127,.15) 27px 28px)",
-                color: INK,
-              }}
-              data-testid="final-letter"
-            >
-              <div className="flex justify-between items-start mb-3">
-                <div className="text-[10px] tracking-[.3em]" style={{ fontFamily: TYPE }}>
-                  FOUND IN THE OLD SUITCASE · {experts} : {viewers}
+            <div className="relative w-full max-w-xl flex flex-col items-center">
+              <motion.div
+                className="text-6xl sm:text-7xl -mb-6 z-10 select-none"
+                initial={api.isTest ? false : { scale: 0.6, rotate: -8 }}
+                animate={api.isTest ? undefined : { scale: [0.6, 1.1, 1], rotate: [-8, 6, 0], y: [0, 0, 0] }}
+                transition={{ duration: 0.7 }}
+                aria-hidden
+              >
+                🧳
+              </motion.div>
+              <motion.div
+                initial={api.isTest ? false : { y: 60, opacity: 0, rotate: -2 }}
+                animate={{ y: 0, opacity: 1, rotate: -0.4 }}
+                transition={{ duration: 0.6, delay: api.isTest ? 0 : 0.35 }}
+                className="w-full max-h-[78dvh] overflow-y-auto rounded-md shadow-2xl flex flex-col"
+                style={{
+                  background: "#fffaf0",
+                  backgroundImage: "repeating-linear-gradient(0deg, transparent 0 31px, rgba(42,127,127,.12) 31px 32px)",
+                  color: INK,
+                }}
+                data-testid="final-letter"
+                role="dialog"
+                aria-label={`A letter to ${SISTER}`}
+              >
+                <div className="flex justify-between items-start gap-2 px-5 sm:px-8 pt-6">
+                  <div className="text-[11px] tracking-[.25em]" style={{ fontFamily: TYPE }}>
+                    FOUND IN THE OLD SUITCASE
+                  </div>
+                  <button type="button" className="w-11 h-11 -mt-3 -mr-3 text-xl shrink-0" onClick={() => setLetterOpen(false)} aria-label="Fold the letter" data-testid="letter-x">
+                    ✕
+                  </button>
                 </div>
-                <div className="flex -space-x-3">
-                  {MEMORIES.map((m) => (
-                    <PostStamp key={m.id} m={m} size={30} />
+                <div className="px-5 sm:px-8 pb-4 flex flex-col gap-4 text-[17px] sm:text-lg leading-relaxed" style={{ fontFamily: HAND }}>
+                  <p className="text-2xl font-bold italic" style={{ color: TERRACOTTA }}>
+                    {FINAL_LETTER.greeting}
+                  </p>
+                  {FINAL_LETTER.paragraphs.map((p, i) => (
+                    <p key={i} className={i === FINAL_LETTER.paragraphs.length - 1 ? "font-bold italic" : undefined}>
+                      {p}
+                    </p>
                   ))}
+                  <div className="flex gap-1 pt-1" aria-hidden>
+                    {MEMORIES.map((m) => (
+                      <PostStamp key={m.id} m={m} size={30} />
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <div className="flex flex-col gap-3 text-base sm:text-lg leading-relaxed" style={{ fontFamily: HAND }}>
-                <p className="font-bold">{FINAL_LETTER.greeting}</p>
-                {FINAL_LETTER.paragraphs.map((p, i) => (
-                  <p key={i}>{p}</p>
-                ))}
-                <p className="mt-2">{FINAL_LETTER.signoff}</p>
-                <p className="text-2xl font-bold" style={{ color: TERRACOTTA }}>
-                  {FINAL_LETTER.signature}
-                </p>
-                <p className="text-sm opacity-75">{FINAL_LETTER.postscript}</p>
-              </div>
-              <div className="mt-5 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
-                <button type="button" className="text-sm underline" onClick={() => setLetterOpen(false)} data-testid="letter-close">
-                  Fold the letter
-                </button>
-                <button
-                  type="button"
-                  onClick={seal}
-                  className="px-5 py-2.5 rounded-lg font-bold text-white shadow"
-                  style={{ background: TERRACOTTA, fontFamily: SERIF }}
-                  data-testid="seal-archive"
-                >
-                  💌 Seal the memory archive
-                </button>
-              </div>
-              {submitError && (
-                <p className="mt-2 text-sm font-bold" style={{ color: TERRACOTTA }} data-testid="submit-error">
-                  {submitError}
-                </p>
-              )}
-            </motion.div>
+                <div className="sticky bottom-0 px-5 sm:px-8 py-3 flex flex-col-reverse sm:flex-row gap-2 sm:items-center sm:justify-between border-t" style={{ background: "#fffaf0", borderColor: INK + "22" }}>
+                  <button type="button" className="text-[15px] underline min-h-[44px]" onClick={() => setLetterOpen(false)} data-testid="letter-close">
+                    Fold the letter
+                  </button>
+                  <button type="button" onClick={seal} className="px-5 py-3 min-h-[44px] rounded-lg font-bold text-white shadow" style={{ background: TERRACOTTA, fontFamily: SERIF }} data-testid="seal-archive">
+                    💌 Seal the memory archive
+                  </button>
+                </div>
+                {submitError && (
+                  <p className="px-5 pb-3 text-sm font-bold" style={{ color: TERRACOTTA }} data-testid="submit-error">
+                    {submitError}
+                  </p>
+                )}
+              </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -966,7 +971,7 @@ export default function Mission() {
             initial={api.isTest ? false : { y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed z-50 top-14 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-md rounded-lg px-4 py-2 text-sm shadow-xl text-center pointer-events-none"
+            className="fixed z-50 top-14 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-md rounded-lg px-4 py-2 text-[15px] shadow-xl text-center pointer-events-none"
             style={{ background: INK, color: PAPER, fontFamily: SERIF }}
             data-testid="toast"
           >
@@ -977,3 +982,4 @@ export default function Mission() {
     </div>
   );
 }
+

@@ -1,16 +1,12 @@
 /**
- * «Что? Где? Когда?» questions for Liya's round table. Pure data + checkers, no React.
+ * «Что? Где? Когда?» questions for Liia's round table. Pure data + checkers, no React.
  *
- * ╔════════════════════════════════════════════════════════════════════════╗
- * ║  ORGANIZER: questions are editable. Keep them ЧГК-style: free answer,  ║
- * ║  solvable by reasoning from the text. `accept` = groups of keys; EVERY ║
- * ║  group must match, any key inside a group is enough. A key matches if  ║
- * ║  a word of the answer starts with it (or the answer contains it, for   ║
- * ║  multi-word keys); keys ≥ 5 letters also forgive one typo.             ║
- * ║  `reject` = exact words that are always wrong (beats the typo rule).   ║
- * ║  Each envelope draws a random, not-yet-used question of its theme;     ║
- * ║  each Блиц draws 3 unused blitz questions. Ids must stay unique.       ║
- * ╚════════════════════════════════════════════════════════════════════════╝
+ * ORGANIZER: questions are editable. Keep them ЧГК-style: free answer, solvable by reasoning
+ * from the text. `accept` = groups of keys; EVERY group must match, any key inside a group is
+ * enough. A key matches a word that starts with it (multi-word keys match a run of words); keys
+ * of ≥ 5 letters forgive one typo. An answer may contain at most ONE extra content word besides
+ * the matched ones (so "fancy posh rich" is NOT accepted for POSH). `reject` = always-wrong words.
+ * The envelope draws one random, not-yet-used question; the Блиц draws 3. Ids must stay unique.
  */
 import { DOG_NAME } from "./content";
 
@@ -36,19 +32,13 @@ export interface Question {
   nudge: string;
 }
 
-/** The four envelopes on the table. Each seals one postcard (MEMORIES[memoryIndex]). */
+/** The envelope Benjamin finds in the flat. Its question seals one postcard (MEMORIES[memoryIndex]). */
 export interface Envelope {
   id: string;
-  theme: Theme;
   memoryIndex: number;
   title: string;
 }
-export const ENVELOPES: Envelope[] = [
-  { id: "env1", theme: "english", memoryIndex: 0, title: "Envelope Nº1" },
-  { id: "env2", theme: "travel", memoryIndex: 1, title: "Envelope Nº2" },
-  { id: "env3", theme: "herworld", memoryIndex: 2, title: "Envelope Nº3" },
-  { id: "env4", theme: "dogs", memoryIndex: 3, title: "Envelope Nº4" },
-];
+export const ENVELOPES: Envelope[] = [{ id: "env1", memoryIndex: 0, title: "The envelope" }];
 export const envelopeById = (id: string) => ENVELOPES.find((e) => e.id === id);
 
 export const QUESTIONS: Question[] = [
@@ -132,7 +122,7 @@ export const QUESTIONS: Question[] = [
     text: "In French it is a verb, “to remember”, and also a noun, “a memory”. In English it is a fridge magnet, a snow globe or a tiny Eiffel Tower in your suitcase. Name the word.",
     accept: [["souvenir", "сувенир"]],
     answer: "Souvenir",
-    comment: "A souvenir is literally a memory you can hold — which makes this whole flat one big souvenir.",
+    comment: "A souvenir is literally a memory you can hold — which makes this whole archive one big souvenir.",
     nudge: "The French word for “to remember” — you bring one home from every trip.",
   },
   {
@@ -206,7 +196,7 @@ export const QUESTIONS: Question[] = [
     text: "The Romans blamed the hottest, laziest weeks of summer on the brightest star of the night sky, which then rose together with the sun. The star's nickname came from the constellation of the Big Dog. Which English phrase describes those sleepy weeks of late July and August?",
     accept: [["dog day", "dogday", "собачьи"]],
     answer: "The dog days (of summer)",
-    comment: `Sirius, the Dog Star, rising with the sun → «dies caniculares» → the dog days. ${DOG_NAME} spends all of them on the balcony.`,
+    comment: `Sirius, the Dog Star, rising with the sun → «dies caniculares» → the dog days. ${DOG_NAME} would like every day to be a dog day.`,
     nudge: "The star is the Dog Star. The phrase is “the ___ days”.",
   },
   {
@@ -243,11 +233,11 @@ export const questionById = (id: unknown) => (typeof id === "string" ? QUESTIONS
 export const BLACK_BOX = {
   id: "box",
   title: "Чёрный ящик",
-  text: "Внимание, чёрный ящик! In English you pull them up when it is time to try harder. Puppeteers slip a hand inside one. Washing machines are said to eat exactly one of every pair. One of them is hiding in this flat — find it and bring it to the table.",
+  text: "Внимание, чёрный ящик! In English you pull them up when it is time to try harder. Puppeteers slip a hand inside one. Washing machines are said to eat exactly one of every pair — and every pilgrim on a long walk packs several pairs. One of them is hiding in this flat: find it and put it in the box.",
   /** spot id in apartment.ts that holds the right object */
   spot: "shoes",
   answer: "A sock",
-  comment: `“Pull your socks up”, sock puppets, the washing-machine sock tax. And ${DOG_NAME} had been guarding it all along.`,
+  comment: `“Pull your socks up”, sock puppets, the washing-machine sock tax — and a pilgrim’s best friend. ${DOG_NAME} had been guarding it all along.`,
   nudge: "Pairs, puppets, laundry… where in a flat do things that come in pairs and go on feet live?",
 };
 
@@ -286,6 +276,8 @@ export const BLITZ_ID = "blitz";
 export const blitzById = (id: unknown) => (typeof id === "string" ? BLITZ_POOL.find((b) => b.id === id) : undefined);
 
 export const MAIN_SECONDS = 60;
+/** the black box (includes walking around the flat) */
+export const BOX_SECONDS = 60;
 /** after the gong: «Время! Ответ!» — a few seconds for the one final answer */
 export const GRACE_SECONDS = 10;
 export const BLITZ_SECONDS = 20;
@@ -319,23 +311,54 @@ function lev1(a: string, b: string): boolean {
   return edits + (a.length - i) + (b.length - j) <= 1;
 }
 
-function keyMatches(ans: string, key: string): boolean {
-  const k = normalize(key).replace(/'/g, "");
-  if (!k) return false;
-  if (k.includes(" ")) return ans.includes(k);
-  const words = ans.split(/[ ']+/).filter(Boolean);
-  if (k.length <= 2) return words.includes(k);
-  // also try the answer glued together ("we-blog" → "weblog")
-  const glued = ans.replace(/[ ']/g, "");
-  return words.some((w) => w.startsWith(k) || (k.length >= 5 && lev1(w, k))) || glued === k;
+/** Small filler words that never count as an extra guess. */
+const FILLER = new Set(["a", "an", "the", "and", "of", "to", "it", "is", "its", "s", "we", "i", "my", "our", "this", "that"]);
+
+function normKey(key: string) {
+  return normalize(key).replace(/'/g, "");
+}
+
+/** Indexes of the answer words a key matches (empty = no match). */
+function keyHits(words: string[], key: string): number[] {
+  const k = normKey(key);
+  if (!k) return [];
+  if (k.includes(" ")) {
+    const kt = k.split(" ");
+    for (let i = 0; i + kt.length <= words.length; i++) {
+      if (kt.every((t, j) => (j === kt.length - 1 ? words[i + j].startsWith(t) : words[i + j] === t))) return kt.map((_, j) => i + j);
+    }
+    return [];
+  }
+  const hits: number[] = [];
+  words.forEach((w, i) => {
+    if (k.length <= 2 ? w === k : w.startsWith(k) || (k.length >= 5 && lev1(w, k))) hits.push(i);
+  });
+  return hits;
 }
 
 export function matches(accept: string[][], answer: unknown, reject: string[] = []): boolean {
   const a = normalize(answer);
   if (!a) return false;
-  const words = a.split(/[ ']+/);
+  const words = a.split(/[ ']+/).filter(Boolean);
   if (reject.some((r) => words.includes(normalize(r)))) return false;
-  return accept.every((group) => group.some((k) => keyMatches(a, k)));
+  // the answer glued together ("P.O.S.H." → "posh", "we-blog" → "weblog") may equal a key outright
+  const glued = words.join("");
+  if (accept.length === 1 && accept[0].some((k) => normKey(k).replace(/ /g, "") === glued)) return true;
+  const covered = new Set<number>();
+  for (const group of accept) {
+    let hit = false;
+    for (const k of group) {
+      const h = keyHits(words, k);
+      if (h.length) {
+        hit = true;
+        h.forEach((i) => covered.add(i));
+      }
+    }
+    if (!hit) return false;
+  }
+  // no shotgun answers: at most one extra content word ("a cynical person" ok, "fancy posh rich" not)
+  const extras = words.filter((w, i) => !covered.has(i) && !FILLER.has(w)).length;
+  return extras <= 1;
 }
 
 export function checkQuestion(q: Question | BlitzQuestion, answer: unknown): boolean {
@@ -399,8 +422,9 @@ export function drawIds(pool: string[], n: number, used: string[], inGame: strin
   return out;
 }
 
-export function drawQuestion(theme: Theme, used: string[], inGame: string[], rnd: () => number): string {
-  return drawIds(QUESTIONS.filter((q) => q.theme === theme).map((q) => q.id), 1, used, inGame, rnd)[0];
+/** The envelope draws one question from the whole pool (all four themes). */
+export function drawQuestion(used: string[], inGame: string[], rnd: () => number): string {
+  return drawIds(QUESTIONS.map((q) => q.id), 1, used, inGame, rnd)[0];
 }
 
 export function drawBlitz(used: string[], inGame: string[], rnd: () => number): string[] {

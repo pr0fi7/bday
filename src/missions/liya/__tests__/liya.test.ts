@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validate, validateWith, type LiyaEvidence } from "../validate";
-import { MEMORIES } from "../content";
+import { DOG_NAME, FINAL_LETTER, MEMORIES } from "../content";
 import {
   BLACK_BOX,
   BLITZ_POOL,
@@ -15,40 +15,23 @@ import {
   drawQuestion,
   matches,
   seededRandom,
-  type Theme,
 } from "../puzzles";
-import {
-  BOX_BY_SPIN,
-  BOX_INDEX,
-  SECTORS,
-  angleToSector,
-  availableSectors,
-  forcedSector,
-  gameOver,
-  isClosed,
-  resolveSector,
-  score,
-  sectorAt,
-  spinDuration,
-  spinRest,
-  steerOmega,
-  type Records,
-} from "../chgk";
-import { correctOrder, initialOrder, isOrderCorrect, photoClues } from "../timeline";
-import { isPinCorrect, mapBounds, project, unproject } from "../geo";
-import { SPOTS, envelopeSpot, FINAL_SPOT } from "../apartment";
-import { hints } from "../hints";
+import { SECTORS, WIN_SCORE, angleToSector, availableSectors, gameOver, isClosed, resolveSector, score, sectorAt, spinDuration, spinRest } from "../chgk";
+import { correctOrder, isOrderCorrect, tapOrder } from "../timeline";
+import { isPinCorrect, mapBounds, nearestMemory, project, unproject, viewSize } from "../geo";
+import { HUNT_SPOTS, POSTCARD_SPOTS, SPOTS, envelopeSpot, FINAL_SPOT } from "../apartment";
+import { guide, hints } from "../hints";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
 const win = (): LiyaEvidence => ({
   chgk: {
     env1: { q: "goodbye", answer: "good-bye" },
-    env2: { q: "souvenir", answer: "a souvenir", viewers: true },
-    box: { answer: "shoes" },
-    env3: { q: "mentor", answer: "Mentor" },
-    env4: { q: "canis", answer: "Canary islands" },
+    box: { answer: "shoes", viewers: true },
     blitz: { qs: ["b-listen", "b-moose", "b-tea"], answer: ["listen", "Moose", "T"] },
   },
-  pins: Object.fromEntries(MEMORIES.map((m) => [m.id, { lat: m.lat + 0.8, lon: m.lon - 0.9 }])),
+  searched: ["bookshelf", "dogbed", "shoes"],
+  pins: Object.fromEntries(MEMORIES.map((m) => [m.id, { lat: m.lat + 0.4, lon: m.lon - 0.5 }])),
   order: correctOrder(MEMORIES),
 });
 
@@ -60,6 +43,34 @@ const fail = (e: unknown) => {
 /** the "obvious" answer built from the first key of every accept group */
 const sample = (q: { accept: string[][] }) => q.accept.map((g) => g[0]).join(" and ");
 
+describe("liya content", () => {
+  it("has the four real memories, no demo markers, Benjamin the corgi", () => {
+    expect(MEMORIES.map((m) => m.title)).toEqual(["Our Little Bicycle Expedition", "Paris by Car", "The Camino", "Three Travelers, Four Paws"]);
+    expect(DOG_NAME).toBe("Benjamin");
+    const all = JSON.stringify({ MEMORIES, FINAL_LETTER, QUESTIONS, BLITZ_POOL, BLACK_BOX, SPOTS, hints, guide });
+    expect(all).not.toMatch(/DEMO|ORGANIZER|Biscui|Liya\b/);
+    expect(FINAL_LETTER.greeting).toBe("Dear Liia,");
+    expect(FINAL_LETTER.paragraphs).toHaveLength(8);
+    expect(FINAL_LETTER.paragraphs.at(-1)).toBe("Thank you for everything. I love you. ❤️");
+  });
+
+  it("every referenced media file exists under public/", () => {
+    for (const m of MEMORIES) {
+      for (const media of [m.photo, ...m.extras]) {
+        if (!media) continue;
+        expect(media.src.startsWith("/media/missions/liya/")).toBe(true);
+        expect(media.alt.length).toBeGreaterThan(10);
+        for (const src of [media.src, media.poster].filter(Boolean) as string[]) expect(fs.existsSync(path.join(process.cwd(), "public", src)), src).toBe(true);
+      }
+    }
+    expect(MEMORIES[0].photo).toBeNull(); // Kurakhove: illustrated postcard
+  });
+
+  it("chronology: Kurakhove → Ardennes → Camino → Paris", () => {
+    expect(correctOrder(MEMORIES)).toEqual(["m1", "m4", "m3", "m2"]);
+  });
+});
+
 describe("liya validate", () => {
   it("accepts the winning evidence", () => {
     expect(validate(win())).toEqual({ ok: true });
@@ -69,35 +80,34 @@ describe("liya validate", () => {
     const e = win();
     e.chgk.blitz = { qs: ["b-listen", "b-moose", "b-tea"], answer: ["listen", "meese"], viewers: true };
     expect(validate(e)).toEqual({ ok: true });
-    expect(score(e.chgk)).toEqual({ experts: 4, viewers: 2 });
-  });
-
-  it("demo order is Kraków → Lisbon → Edinburgh → Barcelona", () => {
-    expect(correctOrder(MEMORIES)).toEqual(["m2", "m1", "m3", "m4"]);
+    expect(score(e.chgk)).toEqual({ experts: 1, viewers: 2 });
   });
 
   it("rejects missing / garbage evidence", () => {
     expect(fail(null)).toMatch(/No evidence/);
     expect(fail("yes")).toMatch(/No evidence/);
-    expect(fail({})).toMatch(/Nº1/);
+    expect(fail({})).toMatch(/dog bed/);
   });
 
-  it("rejects a missing, wrong, foreign or duplicated envelope question", () => {
+  it("rejects an unfound hunt postcard", () => {
     const e = win();
-    delete e.chgk.env2;
-    expect(fail(e)).toMatch(/Nº2/);
+    e.searched = ["bookshelf"];
+    expect(fail(e)).toMatch(/dog bed/);
+  });
+
+  it("rejects a missing, wrong or fake envelope question", () => {
+    const e = win();
+    delete e.chgk.env1;
+    expect(fail(e)).toMatch(/envelope/i);
     const w = win();
     w.chgk.env1 = { q: "jour", answer: "journey" }; // only half of it
-    expect(fail(w)).toMatch(/Nº1/);
-    const t = win();
-    t.chgk.env3 = { q: "canis", answer: "canary" }; // a dogs question in the family envelope
-    expect(fail(t)).toMatch(/Nº3/);
+    expect(fail(w)).toMatch(/Конверт/);
     const u = win();
-    u.chgk.env2 = { q: "nope", answer: "nope" };
-    expect(fail(u)).toMatch(/Nº2/);
+    u.chgk.env1 = { q: "nope", answer: "nope" };
+    expect(fail(u)).toMatch(/envelope/i);
     const v = win();
     v.chgk.env1 = { q: "goodbye", answer: "hello", viewers: true };
-    expect(fail(v)).toMatch(/Nº1/);
+    expect(fail(v)).toMatch(/Конверт/);
   });
 
   it("rejects an unfinished round table (black box / blitz)", () => {
@@ -105,7 +115,7 @@ describe("liya validate", () => {
     a.chgk.box = { answer: "coats", viewers: true }; // a scarf is not a sock
     expect(fail(a)).toMatch(/Чёрный ящик/);
     const n = win();
-    delete n.chgk.box; // the black box is never optional
+    delete n.chgk.box;
     expect(fail(n)).toMatch(/Чёрный ящик/);
     const b = win();
     b.chgk.blitz = { qs: ["b-listen", "b-moose", "b-tea"], answer: ["listen", "geese", "T"] }; // wrong, but not marked lost
@@ -121,27 +131,27 @@ describe("liya validate", () => {
     expect(fail(f)).toMatch(/Блиц/);
   });
 
-  it("rejects missing and wrong pins", () => {
+  it("rejects missing and wrong pins (Paris ≠ Ardennes)", () => {
     const a = win();
     delete a.pins.m3;
     expect(fail(a)).toMatch(/not been pinned/);
     const b = win();
-    b.pins.m1 = { lat: 41.39, lon: 2.17 }; // Lisbon postcard pinned on Barcelona
-    expect(fail(b)).toMatch(/wrong place/);
+    b.pins.m2 = { lat: 50.25, lon: 5.6 }; // Paris postcard pinned on the Ardennes
+    expect(fail(b)).toMatch(/Paris by Car.*wrong place/);
     const c = win();
-    c.pins.m2 = { lat: Number.NaN, lon: 19.94 };
+    c.pins.m1 = { lat: Number.NaN, lon: 37 };
     expect(fail(c)).toMatch(/wrong place/);
   });
 
   it("rejects a wrong or malformed timeline", () => {
     const a = win();
-    a.order = MEMORIES.map((m) => m.id); // content order: Lisbon first, not oldest
+    a.order = MEMORIES.map((m) => m.id); // content order is not chronological
     expect(fail(a)).toMatch(/chronological/);
     const b = win();
-    b.order = ["m2", "m2", "m3", "m4"];
+    b.order = ["m1", "m1", "m3", "m2"];
     expect(fail(b)).toMatch(/chronological/);
     const c = win();
-    c.order = ["m2", "m1", "m3"];
+    c.order = ["m1", "m4", "m3"];
     expect(fail(c)).toMatch(/chronological/);
   });
 
@@ -150,20 +160,20 @@ describe("liya validate", () => {
   });
 });
 
-describe("liya question pools", () => {
-  it("are big enough, with unique ids and every theme covered", () => {
+describe("liya question pools & answer checking", () => {
+  it("are big enough, with unique ids", () => {
     expect(QUESTIONS.length).toBeGreaterThanOrEqual(20);
     expect(BLITZ_POOL.length).toBeGreaterThanOrEqual(15);
     const ids = [...QUESTIONS.map((q) => q.id), ...BLITZ_POOL.map((b) => b.id)];
     expect(new Set(ids).size).toBe(ids.length);
-    for (const e of ENVELOPES) expect(QUESTIONS.filter((q) => q.theme === e.theme).length, e.theme).toBeGreaterThanOrEqual(5);
-    expect(new Set(ENVELOPES.map((e) => e.memoryIndex))).toEqual(new Set([0, 1, 2, 3]));
+    expect(ENVELOPES).toHaveLength(1);
   });
 
-  it("every question accepts its own answer and nobody else's (answers are unique)", () => {
+  it("every question accepts its own answer and nobody else's", () => {
     for (const q of [...QUESTIONS, ...BLITZ_POOL]) {
       expect(checkQuestion(q, sample(q)), `${q.id}: ${sample(q)}`).toBe(true);
-      expect(checkQuestion(q, q.answer), `${q.id}: ${q.answer}`).toBe(true);
+      const canon = q.answer.split(/[(—]/)[0];
+      expect(checkQuestion(q, canon), `${q.id}: ${canon}`).toBe(true);
       expect(checkQuestion(q, ""), q.id).toBe(false);
       for (const other of [...QUESTIONS, ...BLITZ_POOL]) {
         if (other !== q) expect(checkQuestion(other, sample(q)), `${other.id} accepts ${q.id}'s answer`).toBe(false);
@@ -171,11 +181,11 @@ describe("liya question pools", () => {
     }
   });
 
-  it("accepts sensible variants and rejects near misses", () => {
+  it("accepts sensible variants, rejects near misses and shotgun lists", () => {
     const ok: Record<string, string[]> = {
       jour: ["Journey, journal", "journal & journey", "jorney and journal"],
       canis: ["Canary Islands", "the Canaries", "canary", "Канары"],
-      posh: ["Posh", "P.O.S.H.", "Port out starboard home", "poshe"],
+      posh: ["Posh", "P.O.S.H.", "Port out starboard home", "poshe", "it's posh"],
       blog: ["Blog", "we blog", "We BLOG!", "блог"],
       goodbye: ["Good-bye", "goodbye", "bye!"],
       nickname: ["nickname", "a nick name"],
@@ -184,17 +194,18 @@ describe("liya question pools", () => {
       cynic: ["cynic", "a cynical person", "циник"],
       "b-have": ["have", "could've", "'ve"],
       "b-seven": ["seven", "7"],
-      "b-months": ["all of them", "every month", "12"],
+      "b-months": ["all of them", "every month", "12", "all twelve"],
       "b-pastperfect": ["past perfect", "Past Perfect Simple", "pluperfect"],
       "b-turkey": ["Turkey", "Türkiye"],
     };
     const bad: Record<string, string[]> = {
       jour: ["journey", "diary"],
       canis: ["Galapagos", "dogs"],
-      posh: ["shade", "fancy", "starboard", "port"],
-      blog: ["log", "web", "vlog", "weblog"],
-      travel: ["trip", "work"],
+      posh: ["shade", "fancy", "starboard", "port", "fancy posh rich", "posh fancy rich elegant"],
+      blog: ["log", "web", "vlog", "weblog", "vlog blog post diary"],
+      travel: ["trip", "work", "journey travel trip voyage"],
       underdog: ["top dog", "loser"],
+      souvenir: ["magnet gift souvenir memento"],
       "b-seven": ["even", "eleven"],
       "b-moose": ["meese", "mooses", "goose", "geese"],
       "b-towel": ["tower", "sponge"],
@@ -221,14 +232,9 @@ describe("liya question pools", () => {
 
   it("draws never repeat within a game and prefer questions not used before", () => {
     const rnd = seededRandom(7);
-    for (const e of ENVELOPES) {
-      const theme = e.theme as Theme;
-      const pool = QUESTIONS.filter((q) => q.theme === theme).map((q) => q.id);
-      const used = pool.slice(0, pool.length - 1);
-      expect(drawQuestion(theme, used, [], rnd)).toBe(pool[pool.length - 1]); // the only unused one
-      expect(drawQuestion(theme, pool, [pool[0]], rnd)).toBe(pool[1]); // all used: recycle the oldest not in play
-    }
-    // five blitzes in a row on one device: 15 different questions
+    const pool = QUESTIONS.map((q) => q.id);
+    expect(drawQuestion(pool.slice(0, -1), [], rnd)).toBe(pool.at(-1));
+    expect(drawQuestion(pool, [pool[0]], rnd)).toBe(pool[1]);
     let used: string[] = [];
     for (let g = 0; g < 5; g++) {
       const d = drawBlitz(used, [], Math.random);
@@ -237,35 +243,36 @@ describe("liya question pools", () => {
       used = [...used, ...d];
     }
     expect(drawIds(["a", "b", "c"], 3, ["a", "b", "c"], ["b"], Math.random)).toEqual(["a", "c"]);
-    // seeded draws are reproducible (e2e)
     expect(drawBlitz([], [], seededRandom(3))).toEqual(drawBlitz([], [], seededRandom(3)));
   });
 });
 
 describe("liya mechanics", () => {
-  it("round table: scoring, game over and the arrow rules", () => {
+  it("round table: three sectors, scoring, game over and the arrow rules", () => {
+    expect(SECTORS.map((s) => s.kind)).toEqual(["envelope", "box", "blitz"]);
+    expect(WIN_SCORE).toBe(3);
     const w = win().chgk;
-    expect(score(w)).toEqual({ experts: 5, viewers: 1 });
+    expect(score(w)).toEqual({ experts: 2, viewers: 1 });
     expect(gameOver(w)).toBe(true);
     expect(gameOver({ ...w, blitz: undefined })).toBe(false);
-    // unfound envelopes are empty sectors; black box + blitz are always on the table
     expect(availableSectors({}, [])).toEqual(["box", "blitz"]);
     expect(availableSectors({}, ["env1"])).toEqual(["env1", "box", "blitz"]);
-    // a sector the top has landed on is never offered again
     expect(availableSectors({ box: {} }, [])).toEqual(["blitz"]);
-    // arrow on Nº1 (empty) moves clockwise to the black box
+    // arrow on the envelope (not found yet) moves clockwise to the black box
     expect(SECTORS[resolveSector(sectorAt(10), ["box", "blitz"])!].id).toBe("box");
     expect(sectorAt(-10)).toBe(0);
-    expect(sectorAt(359 + 360)).toBe(0);
     expect(resolveSector(0, [])).toBeNull();
     const t = angleToSector(725, 2);
     expect(t).toBeGreaterThanOrEqual(725);
     expect(sectorAt(t)).toBe(2);
-    // friction: a harder flick spins longer and further
     expect(spinDuration(1600)).toBeGreaterThan(spinDuration(800));
-    expect(spinRest(0, 1600)).toBeGreaterThan(spinRest(0, 800));
-    expect(spinRest(0, 1200)).toBeGreaterThan(540); // still well over a full turn
-    expect(spinDuration(1600)).toBeLessThan(3); // no dead waiting at the table
+    expect(spinRest(0, 1200)).toBeGreaterThan(360);
+    expect(spinDuration(1600)).toBeLessThan(1.8); // quick spins
+  });
+
+  it("every sector releases a different postcard; with the hunt, all four are covered", () => {
+    const released = [...SECTORS.map((s) => MEMORIES[s.memoryIndex].id), ...POSTCARD_SPOTS.map((s) => s.postcard)];
+    expect(new Set(released)).toEqual(new Set(MEMORIES.map((m) => m.id)));
   });
 
   it("a lost blitz closes its sector; an unsolved box with the viewers' point does not", () => {
@@ -275,88 +282,50 @@ describe("liya mechanics", () => {
     expect(isClosed("env1", { q: "jour", viewers: true })).toBe(false);
   });
 
-  it("the black box is steered in by spin 3 at the latest", () => {
-    const found = ENVELOPES.map((e) => e.id);
-    expect(forcedSector({}, availableSectors({}, found))).toBeNull();
-    const two: Records = { env1: { q: "jour", answer: "journey journal" }, blitz: { qs: ["b-listen", "b-roam", "b-have"], answer: [], viewers: true } };
-    expect(forcedSector(two, availableSectors(two, found))).toBe(BOX_INDEX);
-    expect(forcedSector({ ...two, box: {} }, availableSectors({ ...two, box: {} }, found))).toBeNull();
-    expect(BOX_BY_SPIN).toBe(3);
-  });
-
-  it("simulated games: the black box is played exactly once, always among the first three spins", () => {
-    const rnd = seededRandom(42);
-    for (let game = 0; game < 400; game++) {
-      const records: Records = {};
-      const found: string[] = [];
-      let angle = rnd() * 360;
-      let boxSpin = -1;
-      for (let spin = 1; spin <= SECTORS.length; spin++) {
-        // the player sometimes finds envelopes between spins
-        for (const e of ENVELOPES) if (!found.includes(e.id) && rnd() < 0.5) found.push(e.id);
-        let available = availableSectors(records, found);
-        if (available.length === 0) {
-          found.push(...ENVELOPES.map((e) => e.id).filter((id) => !found.includes(id)));
-          available = availableSectors(records, found);
-        }
-        const force = forcedSector(records, available);
-        let omega = (rnd() < 0.5 ? -1 : 1) * (600 + rnd() * 1400);
-        if (force !== null) omega = steerOmega(angle, omega, force, (rnd() - 0.5) * 36);
-        angle = spinRest(angle, omega);
-        const idx = resolveSector(sectorAt(angle), available)!;
-        if (force !== null) expect(idx).toBe(force);
-        const id = SECTORS[idx].id;
-        expect(records[id]).toBeUndefined(); // never the same sector twice
-        records[id] = {};
-        if (id === "box") boxSpin = spin;
-      }
-      expect(boxSpin).toBeGreaterThanOrEqual(1);
-      expect(boxSpin).toBeLessThanOrEqual(BOX_BY_SPIN);
-    }
-  });
-
-  it("steering keeps the flick's direction and a believable speed", () => {
-    const rnd = seededRandom(1);
-    for (let i = 0; i < 500; i++) {
-      const from = rnd() * 720 - 360;
-      const omega = (rnd() < 0.5 ? -1 : 1) * (600 + rnd() * 1400);
-      const target = Math.floor(rnd() * SECTORS.length);
-      const w = steerOmega(from, omega, target, (rnd() - 0.5) * 36);
-      expect(Math.sign(w)).toBe(Math.sign(omega));
-      expect(Math.abs(w)).toBeGreaterThanOrEqual(600);
-      expect(Math.abs(w)).toBeLessThanOrEqual(2400);
-      expect(sectorAt(spinRest(from, w))).toBe(target);
-    }
-  });
-
-  it("every envelope and the final letter are hidden in a real spot", () => {
-    for (const e of ENVELOPES) expect(envelopeSpot(e.id)).toBeTruthy();
+  it("the hunt: envelope + postcard hidden in real spots, the letter in the suitcase", () => {
+    expect(envelopeSpot("env1").id).toBe("bookshelf");
+    expect(HUNT_SPOTS.map((s) => s.id)).toEqual(["bookshelf", "dogbed"]);
     expect(FINAL_SPOT.id).toBe("suitcase");
     expect(new Set(SPOTS.map((s) => s.id)).size).toBe(SPOTS.length);
   });
 
-  it("projection round-trips and the exact city is a correct pin", () => {
+  it("map: every place is inside the frame, round-trips, and the nearest-marker rule separates Paris/Ardennes", () => {
     const b = mapBounds(MEMORIES);
+    const { w, h } = viewSize(b);
     for (const m of MEMORIES) {
       const p = project(b, m);
+      expect(p.x).toBeGreaterThan(10);
+      expect(p.x).toBeLessThan(w - 10);
+      expect(p.y).toBeGreaterThan(10);
+      expect(p.y).toBeLessThan(h - 10);
       const back = unproject(b, p.x, p.y);
       expect(back.lat).toBeCloseTo(m.lat, 6);
-      expect(back.lon).toBeCloseTo(m.lon, 6);
-      expect(isPinCorrect(m, back)).toBe(true);
-      expect(isPinCorrect(m, { lat: m.lat + 5, lon: m.lon })).toBe(false);
+      expect(isPinCorrect(m, back, MEMORIES)).toBe(true);
+      expect(isPinCorrect(m, { lat: m.lat + 0.6, lon: m.lon + 0.8 }, MEMORIES)).toBe(true);
     }
+    // generous for the lone places: ~2.5° off (≈ 250 km) still counts
+    for (const id of ["m1", "m3"]) {
+      const m = MEMORIES.find((x) => x.id === id)!;
+      expect(isPinCorrect(m, { lat: m.lat + 1.5, lon: m.lon + 2.5 }, MEMORIES)).toBe(true);
+    }
+    const paris = MEMORIES.find((m) => m.id === "m2")!;
+    const ardennes = MEMORIES.find((m) => m.id === "m4")!;
+    expect(isPinCorrect(paris, ardennes, MEMORIES)).toBe(false);
+    expect(nearestMemory(MEMORIES, { lat: 50.6, lon: 4.6 })?.id).toBe("m4"); // tapping "Belgium"
+    expect(nearestMemory(MEMORIES, { lat: 49, lon: 31 })?.id).toBe("m1"); // tapping "Ukraine"
+    expect(nearestMemory(MEMORIES, { lat: 60, lon: 20 })).toBeNull();
   });
 
-  it("initial timeline is never already solved and every photo has clues", () => {
-    expect(isOrderCorrect(MEMORIES, initialOrder(MEMORIES))).toBe(false);
-    MEMORIES.forEach((m, i) => {
-      const c = photoClues(m, i);
-      expect(c.exif).toContain("▒");
-      expect(c.stub.length).toBeGreaterThan(5);
-    });
+  it("timeline: tap ordering", () => {
+    expect(tapOrder([], "m1")).toEqual(["m1"]);
+    expect(tapOrder(["m1", "m4"], "m1")).toEqual(["m4"]);
+    expect(isOrderCorrect(MEMORIES, ["m1", "m4", "m3", "m2"])).toBe(true);
+    expect(isOrderCorrect(MEMORIES, ["m1", "m3", "m4", "m2"])).toBe(false);
   });
 
-  it("has exactly three hints", () => {
+  it("has exactly three hints and a 3–7 step guide", () => {
     expect(hints).toHaveLength(3);
+    expect(guide.length).toBeGreaterThanOrEqual(3);
+    expect(guide.length).toBeLessThanOrEqual(7);
   });
 });

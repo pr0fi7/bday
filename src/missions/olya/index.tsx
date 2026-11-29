@@ -2,19 +2,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useMission, useMissionState } from "@/lib/game-engine/missionContext";
 import { COMPANIES, COMPANY, MANDATE, TOKEN, tokenLabel, type CompanyId, type RawKind } from "./data";
-import { computeCalc, judgeObjection, passesMandate, type AllSlots, type Objection, type TermSheet as Term } from "./rules";
+import { computeCalc, judgeObjection, passesMandate, recordTarget, type AllSlots, type Objection, type TermSheet as Term } from "./rules";
 import type { OlyaEvidence } from "./validate";
 import { DndProvider } from "./ui/dnd";
 import { CompanyRoom } from "./ui/CompanyRoom";
 import { TermSheet } from "./ui/TermSheet";
 import { Reaction, type ReactionState } from "./ui/Reaction";
 import { Tutorial, type TutorialStep } from "@/components/game/Tutorial";
+import { useShellHeader } from "./useShellHeader";
 
 const TUTORIAL: TutorialStep[] = [
   {
     icon: "🎯",
     title: "Your objective",
-    body: "You sit on the Investment Committee with €100k. Three startups pitch, two of their slides contain a lie. Catch both lies, then invest in the honest startup.",
+    body: "You sit on the Investment Committee with €100k. Three startups pitch; two of their pitch slides contain a lie. Catch both lies, then invest in the one honest startup.",
   },
   {
     icon: "🧰",
@@ -31,15 +32,15 @@ const TUTORIAL: TutorialStep[] = [
     title: "How to play",
     body: (
       <>
-        Tap a raw number, then its calculator slot. If a slide claim doesn&apos;t match the raw data, drag it (or tap → tap) onto the raw number or
-        result that busts it → <b>OBJECTION!</b>
+        Tap a white raw number → it jumps into the calculator. To call out a lie: tap the gold slide claim, then tap the raw number (or your result)
+        that proves it wrong → <b>OBJECTION!</b> Dragging works too.
       </>
     ),
   },
   {
     icon: "🏆",
     title: "How you win",
-    body: "Both lies BUSTED and the honest startup's calculator filled in. Then ✍ Term sheet: pick it, write a €100k cheque at a valuation the founders sign and that gets you ≥ 10%, sign, stamp.",
+    body: "Both lies BUSTED and the honest startup's calculator filled in (both rows ✓). Then ✍ Term sheet: pick it, write a €100k cheque at a valuation the founders still sign that gets the fund ≥ 10%, sign, stamp.",
   },
   {
     icon: "💡",
@@ -73,6 +74,7 @@ export default function Mission() {
   const [toast, setToast] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const n = useRef(0);
+  const headerH = useShellHeader();
 
   useEffect(() => {
     if (!toast) return;
@@ -109,7 +111,9 @@ export default function Mission() {
     const c = TOKEN[claim].company;
     n.current += 1;
     if (v.sustained) {
-      setObjections((prev) => (prev.some((o) => o.claim === claim) ? prev : [...prev, { claim, target }]));
+      // filed against the RAW number behind a result chip, so clearing the calculator later can't void it
+      const rec = recordTarget(claim, target);
+      setObjections((prev) => (prev.some((o) => o.claim === claim) ? prev : [...prev, { claim, target: rec }]));
       setReaction({ kind: "objection", who: `${COMPANY[c].emoji} ${COMPANY[c].founder}`, line: v.line, n: n.current });
       if (c === "pawbnb" && !flags.paw) {
         setFlags((f) => ({ ...f, paw: true }));
@@ -144,6 +148,20 @@ export default function Mission() {
     return false;
   };
 
+  /** with nothing held, tapping a raw number sends it straight into its calculator slot */
+  const tapIdle = (id: string) => {
+    const t = TOKEN[id];
+    if (!t || t.type !== "raw") return false;
+    if (slots[t.company]?.[t.kind] === id) return false; // already there → pick it up (e.g. to object with it)
+    fill(`slot:${t.company}:${t.kind}`, id);
+    return true;
+  };
+
+  // Older saves filed objections against result chips; move them onto the raw number (see recordTarget).
+  useEffect(() => {
+    if (objections.some((o) => o.target.startsWith("res:"))) setObjections((prev) => prev.map((o) => ({ ...o, target: recordTarget(o.claim, o.target) })));
+  }, [objections, setObjections]);
+
   const pick = (c: CompanyId) => {
     setTerm({ ...term, company: c });
     if (!flags.terms) {
@@ -174,7 +192,7 @@ export default function Mission() {
   };
 
   return (
-    <DndProvider held={held} setHeld={setHeld} onCombine={combine} accepts={accepts}>
+    <DndProvider held={held} setHeld={setHeld} onCombine={combine} accepts={accepts} onTapIdle={tapIdle}>
       <div className="min-h-[calc(100dvh-48px)] lg:h-[calc(100dvh-48px)] flex flex-col bg-[#0a1628] text-[#eef2f8]">
         {/* Fund ribbon */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 border-b border-[#d4af37]/30 bg-gradient-to-r from-[#0a1628] via-[#13284d] to-[#0a1628]">
@@ -207,7 +225,7 @@ export default function Mission() {
                   setHeld(null);
                 }}
                 data-testid={`tab-${t.id}`}
-                className={`flex-1 px-1 sm:px-3 py-2 text-xs sm:text-sm font-bold whitespace-nowrap border-b-2 ${
+                className={`flex-1 min-h-[44px] px-1 sm:px-3 py-2 text-xs sm:text-sm font-bold whitespace-nowrap border-b-2 ${
                   tab === t.id ? "border-[#d4af37] text-[#f3dc8a] bg-white/5" : "border-transparent text-white/60 hover:text-white"
                 }`}
               >
@@ -220,7 +238,7 @@ export default function Mission() {
           })}
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto relative">
+        <div className="flex-1 min-h-0 lg:overflow-y-auto relative">
           <div className="px-3 sm:px-4 pt-3 max-w-6xl mx-auto" data-testid="objective">
             <div className="flex items-center gap-2 rounded-xl border border-[#d4af37]/40 bg-[#d4af37]/10 px-3 py-2">
               <div className="flex-1 min-w-0 text-[12px] sm:text-sm leading-snug">
@@ -245,11 +263,12 @@ caught === 2 ? (
                   </>
                 ) : failing(tab) ? (
                   <>
-                    <b className="text-[#f3dc8a]">Your maths says ✗.</b> Does a slide claim say otherwise? Drag it onto your result → OBJECTION.
+                    <b className="text-[#f3dc8a]">Your maths says ✗.</b> Does a gold slide claim say otherwise? Tap it, then tap your result → OBJECTION.
                   </>
                 ) : (
                   <>
-                    <b className="text-[#f3dc8a]">Step 1/2 · 2 of the 6 SLIDE claims are lies.</b> Check them against the RAW DATA, catch both, then invest in the honest startup.
+                    <b className="text-[#f3dc8a]">Step 1/2 · Catch 2 lies.</b> Two of the six gold slide claims contradict the white RAW DATA. Catch both, then
+                    invest €100k in the honest startup.
                   </>
                 )
                 )}
@@ -262,10 +281,10 @@ caught === 2 ? (
             {tab !== "terms" && (
               <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-[11px] sm:text-xs text-white/65 leading-snug">
                 <span>
-                  <b className="text-[#f3dc8a]">🧮 Check:</b> tap a <b>RAW</b> number, then its slot in the calculator (or drag).
+                  <b className="text-[#f3dc8a]">🧮 Check:</b> tap a white <b>RAW</b> number → it jumps into the calculator.
                 </span>
                 <span>
-                  <b className="text-[#f3dc8a]">⚡ Object:</b> drop a <b>slide</b> number on the raw number / result that proves it wrong.
+                  <b className="text-[#f3dc8a]">⚡ Object:</b> tap a gold <b>slide</b> claim, then the raw number / result that proves it wrong.
                 </span>
               </div>
             )}
@@ -274,6 +293,7 @@ caught === 2 ? (
             <TermSheet slots={slots} objections={objections} term={term} setTerm={setTerm} onPick={pick} onSubmit={submit} result={result} attempts={attempts} />
           ) : (
             <CompanyRoom
+              stickyTop={headerH}
               company={COMPANY[tab]}
               slots={slots[tab] ?? {}}
               objections={objections}
@@ -292,7 +312,7 @@ caught === 2 ? (
               ✋ {held.startsWith("slot:") ? `${held.split(":")[2]} slot` : held.startsWith("res:") ? "your result" : tokenLabel(TOKEN[held])}
               <span className="font-normal"> — now tap where it goes</span>
             </span>
-            <button type="button" className="pointer-events-auto w-7 h-7 rounded-full bg-[#0a1628] text-[#f3dc8a]" onClick={() => setHeld(null)} aria-label="drop">
+            <button type="button" className="pointer-events-auto w-9 h-9 rounded-full bg-[#0a1628] text-[#f3dc8a]" onClick={() => setHeld(null)} aria-label="drop">
               ✕
             </button>
           </div>

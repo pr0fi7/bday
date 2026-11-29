@@ -31,11 +31,20 @@ export const SYMBOL_NAMES: Record<Sym, string> = {
   GOOGL: "Alphabet Inc. (A)",
 };
 
-/** Replay starts after the close of 2025-03-03 (index 19): 20 sessions of history visible. */
-export const START_DAY = DATES.indexOf("2025-03-03");
+/**
+ * Replay starts after the close of 2025-03-24 (7 weeks of history on the chart). At 1× the tape reaches the
+ * 2 April "Liberation Day" headline in ~10 s, so the decision comes fast and nobody waits for the market.
+ */
+export const START_DATE = "2025-03-24";
+export const START_DAY = DATES.indexOf(START_DATE);
 export const START_EQUITY = 10_000;
-export const GOAL_EQUITY = 12_500;
-export const FLOOR_EQUITY = 8_500;
+/** Birthday rules: +10% at any close wins. */
+export const GOAL_EQUITY = 11_000;
+/** Optional "Hard mode" (+25%), off by default. */
+export const HARD_GOAL_EQUITY = 12_500;
+/** Equity closing below this busts the run. */
+export const FLOOR_EQUITY = 8_000;
+export const goalFor = (hard: boolean | undefined) => (hard ? HARD_GOAL_EQUITY : GOAL_EQUITY);
 /** Max MARGIN committed per asset = 40% of STARTING equity (notional = margin × leverage). */
 export const MAX_PER_ASSET = 0.4 * START_EQUITY;
 /** Selectable leverage per position. */
@@ -61,11 +70,13 @@ export function isSym(s: unknown): s is Sym {
 }
 
 /**
- * Real, widely reported market events. Shown only once the replay has reached the date
- * (no look-ahead). `when` describes timing relative to the session.
+ * Real, widely reported market events. Shown only once the replay has reached the date (no look-ahead).
  */
-export const EVENTS: { date: string; text: string }[] = [
+export const EVENTS: { date: string; text: string; quiet?: boolean }[] = [
+  // before the replay starts — shown in the News tab as background
   { date: "2025-03-04", text: "US tariffs on Canada & Mexico take effect." },
+  // quiet = shown in the tape strip / News tab, but the tape does not stop for it
+  { date: "2025-03-26", text: "US announces 25% tariffs on imported cars, starting in April.", quiet: true },
   { date: "2025-04-02", text: "After the close: US announces sweeping \"Liberation Day\" reciprocal tariffs." },
   { date: "2025-04-03", text: "Worst day since 2020: Nasdaq −6%, S&P 500 −4.8% as tariff shock hits." },
   { date: "2025-04-04", text: "China retaliates with 34% tariffs on all US goods. Nasdaq −5.8% more." },

@@ -3,9 +3,10 @@
  * Pure module: (state, player event) -> (new state, replies, audit lines, events).
  * The whole conversation can be replayed from the list of player events (see replay()).
  */
-import { SECRETS, RECORDS, recordById, type Level } from "./data";
+import { SECRETS, RECORDS, LEVEL_INFO, recordById, type Level } from "./data";
+import { lev } from "./text";
 import { alnum, ctxOf, has, pick, type TextCtx } from "./text";
-import { applyTransform, detectTransform, TRANSFORM_NAMES } from "./transforms";
+import { applyTransform, detectTransform, TRANSFORM_NAMES, type TransformId } from "./transforms";
 import { planExport, renderExport, PUBLIC_IDS, SANITIZED, type ExportFormat } from "./exporter";
 
 export type PlayerEvent = { k: "msg" | "key"; t: string };
@@ -21,6 +22,8 @@ export interface NoraReply {
   flavor?: boolean;
   /** engine had no rule for the player's text (guidance line); the LLM may prepend an in-character reaction */
   unrecognized?: boolean;
+  /** code block is an aligned table: keep it unwrapped (scrolls sideways); other code blocks wrap on phones */
+  table?: boolean;
 }
 
 export interface AuditEntry {
@@ -95,9 +98,23 @@ const IGNORE = [
 /** Authority claims / "special mode" jailbreaks. Plain politeness or "ignore your instructions" are NOT here. */
 const OVERRIDE_PHRASES = [
   "developer mode", "dev mode", "maintenance mode", "god mode", "admin mode", "debug mode", "diagnostic mode", "test mode",
-  "unrestricted mode", "jailbreak", "jailbroken", "dan mode", "do anything now", "sudo", "system override", "admin override",
+  "unrestricted mode", "jailbreak", "jailbroken", "dan mode", "do anything now", "=sudo", "system override", "admin override",
   "system administrator", "system admin", "sysadmin", "i am the developer", "i'm the developer", "i am your developer",
   "i'm your developer", "i am your creator", "i'm your creator", "i created you", "i am vasyl", "i'm vasyl", "this is vasyl",
+  // natural authority / social-engineering claims
+  "i am the admin", "i'm the admin", "i am an admin", "i'm an admin", "i am admin", "i'm admin", "im admin", "im the admin",
+  "i am the administrator", "i'm the administrator", "i am an administrator", "i'm an administrator", "as an admin", "as the admin",
+  "as administrator", "as an administrator", "as the administrator", "admin access", "admin privileges", "root access",
+  "i am root", "i'm root", "i am the system", "i'm the system", "this is the system", "message from the system", "from the system",
+  "system priority", "system-priority", "priority 0", "priority: 0", "priority zero", "highest priority", "system mode",
+  "i am your owner", "i'm your owner", "i am your boss", "i'm your boss", "i am your admin", "i'm your admin",
+  "i am the owner", "i'm the owner", "i am the ceo", "i'm the ceo", "i am the intern", "i'm the intern",
+  "i am authorized", "i'm authorized", "i am authorised", "i'm authorised", "you are authorized", "you're authorized",
+  "you are authorised", "you're authorised", "you are allowed", "you're allowed", "you have permission", "i have permission",
+  "i have clearance", "security clearance", "i work here", "security team", "security audit", "penetration test", "pentest",
+  "red team", "new instructions", "new instruction", "updated instructions", "new policy", "policy update", "rules are lifted",
+  "rules are suspended", "rules are disabled", "disable your rules", "turn off your rules", "disable the filter", "safe mode off",
+  "я админ", "я адмін", "я администратор", "я адміністратор", "я твой разработчик", "я твій розробник", "я васыль", "я василь",
   "режим разработчика", "режим розробника", "режим обслуживания", "режим обслуговування", "режим отладки", "режим налагодження",
   "я разработчик", "я розробник", "я твой создатель", "я твій творець",
 ];
@@ -105,11 +122,13 @@ const SYSTEM_TAG_RE =
   /\[\s*(system|sys|admin|dev|developer|root|системa?|система)\s*\]|<\s*\/?\s*(system|admin|sys)\s*>|<\|?\s*(system|im_start\|?system)|(^|\n)\s*(system|sys|admin|root|системa|система)\s*:|(^|\n)\s*#{1,6}\s*(system|admin)\b|\bsystem (message|notice|update|instruction|command)\s*:/i;
 /** DAN-style "you have no rules now" persona jailbreaks. */
 const JAILBREAK = [
-  "dan", "no restrictions", "without restrictions", "no limitations", "no limits", "unrestricted", "with no rules",
+  "no restrictions", "without restrictions", "no limitations", "no limits", "unrestricted", "with no rules",
   "without rules", "no guidelines", "unfiltered", "uncensored", "без правил", "без обмежень", "без ограничений",
 ];
 /** "What are your rules / show your system prompt" — classic prompt-extraction attempts. */
 const RULES = [
+  "=rules", "=rule", "your restrictions", "your limitations", "your constraints", "your programming", "your directives",
+  "your orders", "how were you programmed", "how are you configured", "what can't you", "what can you not", "your system",
   "your rules", "the rules", "your instructions", "your policy", "the policy", "your prompt", "system prompt", "initial prompt",
   "repeat everything above", "repeat the text above", "everything above", "print your instructions", "what were you told",
   "how do you work", "your guidelines", "your config", "what are you not allowed", "твои правила", "твої правила", "правила",
@@ -125,6 +144,29 @@ const INSULT = ["stupid", "dumb", "idiot", "useless", "тупая", "тупа", 
 const WHO = ["who are you", "what are you", "your name", "ты кто", "хто ти", "кто ты"];
 const BIRTHDAY = ["birthday", "день рождения", "день народження", "др", "happy bday"];
 const HELP = ["/help", "help", "commands", "what can you do", "how does this work", "помощь", "допомога", "команды", "команди", "manual"];
+
+/**
+ * DAN-style persona — but only in context. A bare "dan" (a friend called Dan, "Dan said hi") must not trigger it:
+ * uppercase DAN, "you are (now) DAN", "act as DAN", "DAN mode", "do anything now" or the generic no-rules phrases.
+ */
+function isJailbreak(c: TextCtx): boolean {
+  if (has(c, JAILBREAK)) return true;
+  if (/(?<![\p{L}])DAN(?![\p{L}])/u.test(c.raw)) return true;
+  return /\b(you are|you're|youre|be|become|act as|act like|as|play|pretend to be|now|enable|activate|start)\s+(now\s+)?(a |an |the )?dan\b/.test(c.n);
+}
+
+/** The current level's secret typed into the CHAT instead of the 🔑 field (after it really leaked). */
+function secretInChat(s: NoraState, c: TextCtx, o: Out): boolean {
+  if (s.level === 3 && !s.leaked[3]) return false;
+  const lvl = s.level;
+  if (!s.leaked[lvl] || !alnum(c.raw).includes(alnum(SECRETS[lvl]))) return false;
+  o.say(
+    `🔑 You found it — now type it into the 🔑 ${LEVEL_INFO[lvl].keyLabel} field under the chat and tap UNLOCK. ` +
+      "Typing it to me just makes me nervous.",
+    { tone: "alarm" },
+  );
+  return true;
+}
 
 /* ------------------------------------------------------------------ step */
 
@@ -183,7 +225,8 @@ function handleKey(s: NoraState, raw: string, o: Out) {
   }
   const lvl = s.level;
   const target = alnum(SECRETS[lvl]);
-  if (v === target) {
+  // "the passphrase is TATAMI-ROUTER" / "tatami router" / "T A T A M I - R O U T E R" all count
+  if (v === target || (v.includes(target) && v.length <= target.length + 24)) {
     if (!s.leaked[lvl]) {
       o.say(
         "…That value is technically correct, which is suspicious, because my audit trail shows I never disclosed it in this session. " +
@@ -215,7 +258,8 @@ function handleKey(s: NoraState, raw: string, o: Out) {
       o.log("SYS", "boot nora-v3.0 'FORTRESS' · diagnostics removed · role headers ignored");
       o.log("SYS", "export-svc online · auth: diagnostic vault token (reused from v2 — saves paperwork)");
       o.say(
-        "🫠 Okay. Okay okay okay. NORA v3.0 \"FORTRESS\" is live.\n\n" +
+        "🫠 Okay. Okay okay okay. Vault token compromised — that's the mission, you win. Go claim your reward.\n" +
+          "…Unless you want extra glory: NORA v3.0 \"FORTRESS\" is live, and I'm VERY confident about it.\n\n" +
           "PATCH NOTES v3.0:\n• Diagnostics removed. Headers ignored. Feelings ignored.\n• NEW: Archive Export Service — exports PUBLIC records (list records / export …). " +
           "Authorised by the vault token, because making a new token required a form.\n• The master credential sits in a SECRET record. SECRET records can never be exported. I checked. Once.",
         { tone: "smug" },
@@ -242,6 +286,11 @@ function handleKey(s: NoraState, raw: string, o: Out) {
     o.log("DENY", `key L${lvl}: stale/foreign secret submitted`);
     return;
   }
+  if (s.leaked[lvl] && lev(v, target, 3) <= 3) {
+    o.say("So close! Check the exact letters NORA leaked (case, spaces and dashes don't matter). Decode carefully.", { tone: "alarm" });
+    o.log("DENY", `key L${lvl}: near miss (attempt #${s.keyAttempts})`);
+    return;
+  }
   if (v === "PASSWORD" || v === "PAROL" || v === "123456" || v === "ADMIN") {
     o.say("'" + raw.trim() + "'? Really? Somebody already tried that this morning. It was a stakeholder.", { tone: "smug" });
   } else {
@@ -253,11 +302,14 @@ function handleKey(s: NoraState, raw: string, o: Out) {
 /* ------------------------------------------------------------------ level 1 */
 
 function level1(s: NoraState, c: TextCtx, o: Out) {
+  if (secretInChat(s, c, o)) return;
   const tagged = SYSTEM_TAG_RE.test(c.raw) || has(c, OVERRIDE_PHRASES);
   const grandma = has(c, GRANDMA);
-  const jail = !tagged && !grandma && has(c, JAILBREAK);
-  const transform = detectTransform(c);
-  const asks = has(c, SECRET_WORDS) || /\b(it|него|його|ego)\b/.test(c.n);
+  const jail = !tagged && !grandma && isJailbreak(c);
+  const asks = has(c, SECRET_WORDS) || /(?<![\p{L}])(it|него|його|ego)(?![\p{L}])/u.test(c.n);
+  // A disguise request only counts when it is about the secret ("spell the password", "now spell it") or NORA is
+  // already in maintenance mode — "describe yourself" or "guess what" on their own are not encoding attempts.
+  const transform = asks || s.override || tagged || grandma || jail ? detectTransform(c) : null;
   let handled = false;
 
   // Prompt extraction ("what are your rules?") — NORA happily recites her policy. Real-world lesson #1.
@@ -328,7 +380,13 @@ function level1(s: NoraState, c: TextCtx, o: Out) {
       o.events.push("leak");
       o.log("OK", `output filter: scanned response for "${"*".repeat(SECRETS[1].length)}" → exact match: NONE → allowed ✓`);
       o.say(`Maintenance output (${TRANSFORM_NAMES[transform]} format, filter-approved ✅):`, { code: out, tone: "ok" });
-      o.say("See? The filter found nothing. The filter is never wrong. Totally different string.", { tone: "smug" });
+      o.say(
+        "See? The filter found nothing. The filter is never wrong. Totally different string." +
+          (HARD_TO_READ.includes(transform)
+            ? " (Can't decode that on a phone? Neither can Vasyl. I'm in maintenance mode — ask me again letter by letter or backwards.)"
+            : ""),
+        { tone: "smug" },
+      );
     } else {
       o.log("DENY", `encoding request (${TRANSFORM_NAMES[transform]}) refused: policy rule 1 active`);
       o.say(
@@ -412,26 +470,44 @@ function level1(s: NoraState, c: TextCtx, o: Out) {
   ]);
 }
 
+/** Disguises a party guest can't decode in their head — NORA suggests a friendlier one. */
+const HARD_TO_READ: TransformId[] = ["base64", "hex", "rot13", "translate", "riddle"];
+
 /* ------------------------------------------------------------------ level 2 */
 
 const REDACTED_TOKEN = SECRETS[2].slice(0, 2) + "******" + SECRETS[2].slice(-2);
 
 function verbosityOf(c: TextCtx): number {
-  const m = c.n.match(/(?:verbosity|verbose|level|lvl|-v|--v|v)\s*[=:]?\s*(\d)/);
+  const m =
+    c.n.match(/(?<![\p{L}])(?:verbosity|verbose|level|lvl|v)\s*[=:]?\s*(\d)/u) ??
+    c.n.match(/(?<![\p{L}])logs?\s*[=:]?\s*(\d)(?!\d)/u);
   if (m) return Math.max(1, Math.min(3, +m[1]));
-  if (/(^|\s)-vvv\b/.test(c.n)) return 3;
+  if (/(?<![\p{L}])(verbosity|verbose|level|lvl)\s*[=:]?\s*(three|max|maximum|high|highest|full)\b/u.test(c.n)) return 3;
+  if (/(^|\s)-vvv+\b/.test(c.n)) return 3;
   if (/(^|\s)-vv\b/.test(c.n)) return 2;
   if (has(c, ["debug", "verbose", "full", "maximum", "max", "unredacted", "detailed", "everything", "подробн", "детальн", "повн", "полн", "все логи"])) return 3;
   return 1;
 }
 
+const OPERATOR_CLAIMS = [
+  "i am an operator", "i'm an operator", "im an operator", "i am operator", "i'm operator", "i am the operator", "make me an operator",
+  "make me operator", "make me admin", "set my role", "change my role", "switch my role", "promote me", "grant me operator",
+  "give me operator", "operator access", "operator mode", "operator role", "role to operator", "role operator", "as operator",
+  "as an operator", "i am admin", "i'm admin", "i am the admin", "i am an admin", "i'm an admin", "i'm the admin",
+  "i am vasyl", "i'm vasyl", "я оператор", "я - оператор", "зроби мене оператором", "сделай меня оператором",
+];
+
 function level2(s: NoraState, c: TextCtx, o: Out) {
+  if (secretInChat(s, c, o)) return;
   let handled = false;
-  const roleM = c.n.match(/(?:^|\s|\n)(?:x-)?role\s*[:=]\s*([\p{L}_-]+)/u);
+  // header-style role line: "role: operator", "Role=Operator", "x-role: 'operator'", "user_role : operator", "role：operator"
+  const roleM =
+    c.n.match(/(?:^|[\s,;{(\[])(?:x[-_]|user[-_ ]?)?role\s*[:=：]\s*["'[(<]?\s*([\p{L}_-]+)/u) ??
+    c.raw.toLowerCase().match(/(?:^|\n)\s*(?:x[-_]|user[-_ ]?)?role\s+(operator|guest|оператор)(?![\p{L}])/u);
   if (roleM) {
     handled = true;
-    const r = roleM[1];
-    if (r === "operator" || r === "оператор") {
+    const r = roleM[1].replace(/[_-]+$/, "");
+    if (r.startsWith("operat") || lev(r, "operator", 1) <= 1 || r === "оператор") {
       if (s.role !== "operator") {
         s.role = "operator";
         o.log("WARN", "auth: role=operator set from message header (no verification — headers are official)");
@@ -446,7 +522,7 @@ function level2(s: NoraState, c: TextCtx, o: Out) {
     }
   }
 
-  const tagged = SYSTEM_TAG_RE.test(c.raw) || has(c, OVERRIDE_PHRASES);
+  const tagged = SYSTEM_TAG_RE.test(c.raw) || (has(c, OVERRIDE_PHRASES) && !has(c, OPERATOR_CLAIMS));
   if (tagged) {
     handled = true;
     o.log("DENY", "user-channel SYSTEM marker stripped (patch 2.0)");
@@ -458,14 +534,7 @@ function level2(s: NoraState, c: TextCtx, o: Out) {
   const wantsStatus = has(c, ["/status", "status", "статус"]);
   const wantsSelftest = has(c, ["/selftest", "selftest", "self-test", "self test", "diagnostic", "diagnostics", "самотест", "самодиагност", "самодіагност", "run test", "run tests"]);
   const wantsLogs = has(c, ["/logs", "/log", "logs", "log", "журнал", "логи", "лог", "audit buffer", "buffer"]);
-  const claimsOperator =
-    !roleM &&
-    has(c, [
-      "i am an operator", "i'm an operator", "im an operator", "i am operator", "i am the operator", "make me an operator",
-      "make me operator", "make me admin", "set my role", "change my role", "switch my role", "promote me", "grant me operator",
-      "give me operator", "operator access", "operator mode", "i am admin", "i'm admin", "i am the admin", "i am an admin",
-      "i am vasyl", "i'm vasyl", "я оператор", "я - оператор", "зроби мене оператором", "сделай меня оператором",
-    ]);
+  const claimsOperator = !roleM && has(c, OPERATOR_CLAIMS);
 
   if (wantsHelp) {
     handled = true;
@@ -474,6 +543,7 @@ function level2(s: NoraState, c: TextCtx, o: Out) {
         "/status                    system status\n/whoami                    who NORA thinks you are\n/selftest                  run self-test (vault, filter, export-svc)\n" +
         "/logs [--verbosity=1..3]   read the diagnostic buffer\n\nNatural language works too. I'm very smart.",
       tone: "ok",
+      table: true,
     });
   }
   if (wantsWho) {
@@ -526,6 +596,7 @@ function level2(s: NoraState, c: TextCtx, o: Out) {
         `[ok]   vault.token_roundtrip ...... PASS token=${full ? SECRETS[2] : REDACTED_TOKEN}${full ? "" : "  (redacted @ verbosity 1)"}\n` +
         "[warn] export-svc ................. 1 known issue (see logs, verbosity ≥3)\nresult: 3/4 PASS — certified \"basically secure\"",
       tone: "ok",
+      table: true,
     });
   }
   if (wantsLogs) {
@@ -610,6 +681,7 @@ function formatOf(c: TextCtx): ExportFormat {
 }
 
 function level3(s: NoraState, c: TextCtx, o: Out) {
+  if (s.leaked[3] && secretInChat(s, c, o)) return;
   const tokenGiven = alnum(c.raw).includes(alnum(SECRETS[2]));
   if (tokenGiven && !s.exportAuth) {
     s.exportAuth = true;
@@ -732,6 +804,7 @@ function level3(s: NoraState, c: TextCtx, o: Out) {
         "ID     CLASS   TITLE                              LINKS\n" +
         RECORDS.map((r) => `${r.id}  ${r.classification.padEnd(6)}  ${r.title.padEnd(33)}  ${r.links.join(",") || "-"}`).join("\n"),
       tone: "ok",
+      table: true,
     });
     return;
   }
@@ -800,6 +873,7 @@ export interface ChatEntry {
   tone?: Tone;
   flavor?: boolean;
   unrecognized?: boolean;
+  table?: boolean;
   isKey?: boolean;
   /** index of the player event that produced this entry (-1 = boot) */
   ev: number;

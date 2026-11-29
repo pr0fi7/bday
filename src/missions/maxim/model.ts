@@ -335,7 +335,7 @@ export function outcome(a: Agreement): Outcome {
   return { legal, verdicts, accepting, passes: legal.valid && accepting.length >= 3 };
 }
 
-/** Council of Nine: 2 councillors per group + the chair (Maxim). */
+/** Council of Nine: 2 councillors per group + the chair (Maksym, the player). */
 export function councilVotes(a: Agreement): { seat: string; group: GroupId | "chair"; yes: boolean }[] {
   const v = evaluateAll(a);
   const seats: { seat: string; group: GroupId | "chair"; yes: boolean }[] = [];

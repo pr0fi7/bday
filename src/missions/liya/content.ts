@@ -1,134 +1,184 @@
 /**
- * ╔══════════════════════════════════════════════════════════════════════════╗
- * ║  LIYA — THE KEEPER OF MEMORIES · EDITABLE CONTENT FILE (ORGANIZER)       ║
- * ╠══════════════════════════════════════════════════════════════════════════╣
- * ║  Everything below marked "[ORGANIZER: replace]" is DEMO data.            ║
- * ║  Replace it with real shared memories. The puzzle logic adapts:          ║
- * ║   • the correct photo order is derived from `date` (oldest → newest)     ║
- * ║   • the map targets are derived from `lat` / `lon`                       ║
- * ║   • the map area grows automatically to include every destination        ║
- * ║  Rules: keep exactly FOUR memories; `id` must stay unique & simple.      ║
- * ║  `date` format: "YYYY-MM-DD HH:MM" (time optional).                      ║
- * ║  Photos are optional: drop files at public/media/missions/liya/photo-N.jpg║
- * ║  If a photo is missing, an illustrated polaroid is drawn instead.        ║
- * ╚══════════════════════════════════════════════════════════════════════════╝
+ * LIIA — THE KEEPER OF MEMORIES · CONTENT (real memories supplied by the organizer).
+ *
+ * Rules for edits: keep exactly FOUR memories, unique simple ids. Never invent facts:
+ *  • `when` is the label players see; `sortKey` only orders the timeline (approximate is fine).
+ *  • `lat`/`lon` are APPROXIMATE map markers (a region / a route's destination), not exact spots.
+ *  • `photo: null` => an illustrated postcard is drawn instead (no unrelated stock photo).
  */
+
+export interface MemoryMedia {
+  kind: "image" | "video";
+  src: string;
+  poster?: string;
+  alt: string;
+  /** short caption shown under the media (no invented facts) */
+  caption: string;
+  /** optional CSS filter (e.g. lift a very dark night photo) */
+  tone?: string;
+}
 
 export interface Memory {
   /** stable id, letters/digits only */
   id: string;
-  /** Destination as printed once the postcard is pinned. */
-  city: string;
+  title: string;
+  /** place name shown once pinned */
+  place: string;
+  /** short map label (≤ 12 chars) */
+  mapLabel: string;
   country: string;
-  /** Decimal degrees. North/East positive, South/West negative. */
+  /** what the marker stands for, e.g. "approx. — the Kurakhove area" */
+  markerNote: string;
+  /** approximate marker position */
   lat: number;
   lon: number;
-  /** "YYYY-MM-DD HH:MM" — drives the timeline order. */
-  date: string;
-  /** Short title on the polaroid. */
-  title: string;
-  /** The handwritten message on the back of the postcard. */
+  /** visible date label */
+  when: string;
+  /** explicit chronological sort key (decimal year, approximate) */
+  sortKey: number;
+  /** the clue on the photo's ticket/label in the timeline (year/season — deducible) */
+  ticket: string;
+  /** the handwritten message on the back of the postcard (verbatim from the organizer) */
   message: string;
-  /** Landmark description clue printed on the postcard (do NOT name the city). */
-  landmarkClue: string;
-  /** Short riddle clue on the postcard. */
-  riddle: string;
-  /** What is printed on the ticket stub that came with the photo (free text). */
-  ticketKind: string;
-  /** Emoji drawn on the illustrated fallback polaroid + postcard front. */
   emoji: string;
-  /** Postcard / stamp colour. */
   color: string;
-  /** Optional photo; missing file => illustrated fallback. */
-  photo: string;
+  /** main photo, or null for the illustrated postcard */
+  photo: MemoryMedia | null;
+  /** CSS object-position for the main photo */
+  focus?: string;
+  extras: MemoryMedia[];
 }
 
-export const DOG_NAME = "Biscuit"; // [ORGANIZER: replace] — the real dog's name, if there is one
+export const DOG_NAME = "Benjamin";
+export const DOG_KIND = "corgi";
+export const SISTER = "Liia";
 
-export const IS_DEMO_CONTENT = true; // [ORGANIZER: set to false once real memories are in]
+const M = "/media/missions/liya";
 
 export const MEMORIES: Memory[] = [
   {
     id: "m1",
-    city: "Lisbon", // [ORGANIZER: replace] DEMO destination
-    country: "Portugal",
-    lat: 38.72,
-    lon: -9.14,
-    date: "2019-07-14 18:32", // [ORGANIZER: replace]
-    title: "[DEMO] Yellow tram, wrong stop", // [ORGANIZER: replace]
+    title: "Our Little Bicycle Expedition",
+    place: "Zolote Runo, Kurakhove",
+    mapLabel: "Kurakhove",
+    country: "Ukraine",
+    markerNote: "approx. — the Kurakhove area, eastern Ukraine",
+    lat: 47.98,
+    lon: 37.28,
+    when: "approx. 2016",
+    sortKey: 2016,
+    ticket: "🚲 Bicycle trip · about ten years ago (≈ 2016)",
     message:
-      "[ORGANIZER: replace with a real memory] DEMO: We took the tram up the hill, got off at the wrong stop and found the best view in the city anyway. You said that is how all good trips work.",
-    landmarkClue: "A yellow tram rattles up impossible hills; a stone tower stands guard where the river meets the ocean.",
-    riddle: "Seven hills, one custard tart per hill. Minimum.",
-    ticketKind: "TRAM 28 · single ride",
-    emoji: "🚋",
-    color: "#e0a526",
-    photo: "/media/missions/liya/photo-1.jpg",
+      "Remember our bicycle trip to Zolote Runo in Kurakhove? It was one of those moments from our life in Ukraine that I still remember years later. Just the two of us, a bicycle trip, and a memory that stayed with me.",
+    emoji: "🚲",
+    color: "#d9a21b",
+    photo: null,
+    extras: [],
   },
   {
     id: "m2",
-    city: "Kraków", // [ORGANIZER: replace] DEMO destination
-    country: "Poland",
-    lat: 50.06,
-    lon: 19.94,
-    date: "2017-12-22 16:05", // [ORGANIZER: replace]
-    title: "[DEMO] The trumpet that stops mid-note", // [ORGANIZER: replace]
+    title: "Paris by Car",
+    place: "Paris",
+    mapLabel: "Paris",
+    country: "France",
+    markerNote: "Paris",
+    lat: 48.86,
+    lon: 2.35,
+    when: "New Year 2025–2026",
+    sortKey: 2025.99,
+    ticket: "🚗 Road trip · New Year's Eve 2025 → 2026",
     message:
-      "[ORGANIZER: replace with a real memory] DEMO: Hot chocolate, a Christmas market, and a trumpet call from a church tower that stops halfway through every hour. We waited three times to be sure.",
-    landmarkClue: "Every hour a trumpeter plays from a church tower above a huge market square — and stops in the middle of the tune.",
-    riddle: "A dragon lives under the castle hill. Allegedly.",
-    ticketKind: "MUSEUM · adult + 1 very patient sibling",
-    emoji: "🎺",
-    color: "#c8553d",
-    photo: "/media/missions/liya/photo-2.jpg",
+      "Another year, another adventure together. This time, a road trip to Paris. I love that, even after all the changes in our lives, we're still making new memories together.",
+    emoji: "🗼",
+    color: "#2f4f8f",
+    photo: {
+      kind: "image",
+      src: `${M}/paris-night.jpg`,
+      alt: "A Paris street at night: a line of cars with red tail lights and the lit-up Eiffel Tower at the end of the road.",
+      caption: "Paris at night, the Eiffel Tower lit up at the end of the street.",
+      tone: "brightness(1.6) contrast(1.05)",
+    },
+    focus: "50% 55%",
+    extras: [
+      {
+        kind: "image",
+        src: `${M}/paris-street.jpg`,
+        alt: "A Paris street with festive lights in the trees and Haussmann-style buildings.",
+        caption: "Festive lights in the trees on a Paris street.",
+      },
+    ],
   },
   {
     id: "m3",
-    city: "Edinburgh", // [ORGANIZER: replace] DEMO destination
-    country: "Scotland, UK",
-    lat: 55.95,
-    lon: -3.19,
-    date: "2021-08-09 21:10", // [ORGANIZER: replace]
-    title: "[DEMO] Bagpipes at 9 pm", // [ORGANIZER: replace]
+    title: "The Camino",
+    place: "Santiago de Compostela",
+    mapLabel: "Santiago",
+    country: "Spain",
+    markerNote: "Santiago de Compostela — where the Camino ends (the route itself is longer)",
+    lat: 42.88,
+    lon: -8.54,
+    when: "Summer 2025",
+    sortKey: 2025.5,
+    ticket: "🐚 Camino de Santiago · summer 2025",
     message:
-      "[ORGANIZER: replace with a real memory] DEMO: A castle on top of an old volcano, a thousand festival flyers and rain that could not decide what it wanted. You still found the one café that was open.",
-    landmarkClue: "A castle sits on an extinct volcano; in August the whole city turns into a festival stage.",
-    riddle: "Bring an umbrella. Then bring a second umbrella.",
-    ticketKind: "FESTIVAL FRINGE · 1 admit",
-    emoji: "🏰",
+      "Our Camino de Santiago trip is another chapter of our shared story. From the bicycle adventures back in Ukraine to the Camino in Spain, we've had quite a journey together.",
+    emoji: "🐚",
     color: "#2a7f7f",
-    photo: "/media/missions/liya/photo-3.jpg",
+    photo: {
+      kind: "image",
+      src: `${M}/camino-santiago.jpg`,
+      alt: "The Cathedral of Santiago de Compostela with pilgrims in the square in front of it.",
+      caption: "The cathedral in Santiago de Compostela, with pilgrims.",
+    },
+    focus: "50% 35%",
+    extras: [
+      {
+        kind: "video",
+        src: `${M}/camino-coast.mp4`,
+        poster: `${M}/camino-coast-poster.jpg`,
+        alt: "A pilgrim with a scallop shell on her backpack looking out at the Atlantic coast.",
+        caption: "On the Camino: a scallop shell on the backpack, the Atlantic ahead.",
+      },
+    ],
   },
   {
     id: "m4",
-    city: "Barcelona", // [ORGANIZER: replace] DEMO destination
-    country: "Spain",
-    lat: 41.39,
-    lon: 2.17,
-    date: "2023-04-02 11:47", // [ORGANIZER: replace]
-    title: "[DEMO] The church that is still being built", // [ORGANIZER: replace]
+    title: "Three Travelers, Four Paws",
+    place: "The Ardennes",
+    mapLabel: "Ardennes",
+    country: "Belgium",
+    markerNote: "approx. — the Ardennes region, Belgium",
+    lat: 50.25,
+    lon: 5.6,
+    when: "October 2024",
+    sortKey: 2024.8,
+    ticket: "🐾 With Benjamin · October 2024",
     message:
-      "[ORGANIZER: replace with a real memory] DEMO: We stared at a basilica that has been under construction since 1882 and agreed it is fine to take your time with big things.",
-    landmarkClue: "A basilica that has been under construction since 1882; mosaic lizards and a beach in the same afternoon.",
-    riddle: "Tapas for dinner at 10 pm is considered early.",
-    ticketKind: "BASILICA · timed entry",
-    emoji: "⛪",
-    color: "#7b4fa0",
-    photo: "/media/missions/liya/photo-4.jpg",
+      "Our trip to the Ardennes with Benjamin, our corgi. A memory that belongs to all three of us. And, knowing Benjamin, he would probably insist that the entire trip was organized for him.",
+    emoji: "🐕",
+    color: "#b5532f",
+    photo: {
+      kind: "image",
+      src: `${M}/ardennes-benjamin.jpg`,
+      alt: "A smiling traveller on a train holding Benjamin the corgi, a mint-green suitcase beside her.",
+      caption: "Benjamin, travelling in style — suitcase packed.",
+    },
+    focus: "40% 38%",
+    extras: [],
   },
 ];
 
-/** The final hidden letter (shown after the timeline is reconstructed). */
+/** The letter in the old suitcase — FROM him TO Liia (verbatim, paragraphs kept). */
 export const FINAL_LETTER = {
-  greeting: "Dear brother,", // [ORGANIZER: replace]
+  greeting: "Dear Liia,",
   paragraphs: [
-    // [ORGANIZER: replace] — placeholder written from the organizer's note:
-    // "She has been with him throughout his life, supporting him, helping him and remaining an essential person in his life."
-    "If you are reading this, you found every postcard, pinned every place and put our story back in the right order. I am not surprised — I have watched you figure things out your whole life.",
-    "I have been there for all of it: the small days and the big ones, the trips and the mistakes, the moments you needed help and the moments you only needed someone to sit next to you. That is not going to change.",
-    "Wherever you go next, you can always send me a postcard. I will always write back.",
+    "We've been through so much together.",
+    "From riding our bikes to Zolote Runo in Kurakhove all those years ago, to the Ardennes with Benjamin, the Camino in Spain, and our New Year's trip to Paris.",
+    "And those are just four memories out of so many.",
+    "When I think about who made me the person I am, you're probably the biggest part of the answer.",
+    "You've always been there for me. You've helped me, supported me, and stayed beside me through so many different stages of my life.",
+    "I don't think I tell you often enough how much that means to me.",
+    "I'm incredibly grateful that you're my sister, and I hope we'll have many more adventures together.",
+    "Thank you for everything. I love you. ❤️",
   ],
-  signoff: "With love, always —", // [ORGANIZER: replace]
-  signature: "Liya", // [ORGANIZER: replace]
-  postscript: `P.S. ${DOG_NAME} helped. ${DOG_NAME} wants it on record that ${DOG_NAME} helped.`, // [ORGANIZER: replace]
 };

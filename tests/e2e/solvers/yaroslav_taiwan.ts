@@ -51,8 +51,9 @@ export async function solve(page: Page): Promise<void> {
   for (const id of ROUTE) await page.getByTestId(`map-node-${id}`).click();
   await expect(page.getByTestId("map-status")).toContainText("ROUTE LOCKED");
 
-  // 2. EDIT — first clip via a real drag from the bin onto V1, the rest via the ＋ buttons.
+  // 2. EDIT — first clip via a real drag from the bin onto V1, one via tap → slot, the rest via ＋.
   await page.getByTestId("page-edit").click();
+  await expect(page.getByTestId("notes-timecode-help")).toContainText("source clip");
   // Bring bin + timeline on screen together (phones stack them vertically, desktop side by side).
   await page.getByTestId("timeline").evaluate((el) => el.scrollIntoView({ block: "end" }));
   await page.evaluate(() => window.scrollBy(0, 60)); // clear the fixed page bar
@@ -60,15 +61,20 @@ export async function solve(page: Page): Promise<void> {
   const tlBox = (await page.getByTestId("timeline").boundingBox())!;
   await drag(page, { x: binBox.x + binBox.width / 2, y: binBox.y + binBox.height / 2 }, { x: tlBox.x + 60, y: tlBox.y + tlBox.height - 30 });
   await expect(page.getByTestId("tl-clip-0")).toHaveAttribute("data-clip", "exit2");
+  // tap-to-place: tap the market tile (preview + arm), then the slot after shot 1
+  await page.getByTestId("bin-clip-market").click();
+  await expect(page.getByTestId("armed-banner")).toBeVisible();
+  await page.getByTestId("tl-slot-1").click();
+  await expect(page.getByTestId("tl-clip-1")).toHaveAttribute("data-clip", "market");
   // add studio before temple on purpose, then fix the order with the inspector
-  await page.getByTestId("bin-add-market").click();
   await page.getByTestId("bin-add-studio").click();
   await page.getByTestId("bin-add-temple").click();
   await page.getByTestId("tl-clip-3").click();
   await page.getByTestId("insp-left").click();
   for (let i = 0; i < ORDER.length; i++) await expect(page.getByTestId(`tl-clip-${i}`)).toHaveAttribute("data-clip", ORDER[i]);
 
-  // 3. Trim. Shot 4 (studio) via a real drag on its yellow out-handle, then exact values in the inspector.
+  // 3. Trim. Shot 4 (studio): select it, real drag on its big yellow OUT handle; then exact values in the inspector.
+  await page.getByTestId("tl-clip-3").click();
   const clip3 = await centre(page, "tl-clip-3");
   const pps = clip3.b.width / 6; // studio source = 6s
   const handle = await centre(page, "tl-trim-out-3");
@@ -78,8 +84,9 @@ export async function solve(page: Page): Promise<void> {
   for (let i = 0; i < ORDER.length; i++) {
     await page.getByTestId(`tl-clip-${i}`).click();
     await expect(page.getByTestId("inspector")).toContainText(`Shot ${i + 1}`);
-    await setField(page, "insp-out", TRIMS[i][1]);
-    await setField(page, "insp-in", TRIMS[i][0]);
+    await setField(page, "insp-len", TRIMS[i][1] - TRIMS[i][0]);
+    if (TRIMS[i][0]) await setField(page, "insp-in", TRIMS[i][0]);
+    await expect(page.getByTestId("insp-out")).toHaveValue(TRIMS[i][1].toFixed(1));
   }
 
   // 4. Transitions.
@@ -90,6 +97,7 @@ export async function solve(page: Page): Promise<void> {
   }
 
   // 5. Preview the program.
+  await page.getByTestId("viewer-program").click();
   await page.getByTestId("prog-start").click();
   await page.getByTestId("prog-play").click();
   await page.waitForTimeout(500);

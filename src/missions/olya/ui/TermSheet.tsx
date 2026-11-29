@@ -106,7 +106,7 @@ export function TermSheet({
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-[1fr_auto] gap-4 items-center">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:gap-4 items-center">
           <div className="space-y-4">
             <Dial
               label="② Cheque"
@@ -121,7 +121,12 @@ export function TermSheet({
               className={`-mt-2 rounded-lg px-2 py-1 text-[11px] font-bold ${reply.signs ? "bg-[#d4af37]/25 text-[#5c4708]" : "bg-red-700/15 text-red-800"}`}
               data-testid="founder-reply-inline"
             >
-              {reply.who.split(" ")[0]} {reply.text}
+              {term.company ? COMPANY[term.company].emoji : "Founders:"} {reply.text}
+              {reply.signs && own + 1e-9 < MANDATE.minOwnership && (
+                <span className="block font-normal" data-testid="ownership-warning">
+                  …but the fund would own only {(own * 100).toFixed(1)}% — the mandate needs ≥ 10%.
+                </span>
+              )}
             </div>
           </div>
           <Pie own={own} />
@@ -172,7 +177,7 @@ function Dial({
   warn: string | null;
   onChange: (v: number) => void;
 }) {
-  const btn = "w-9 h-9 shrink-0 rounded-full bg-[#1b2333] text-[#f3dc8a] font-black text-lg active:scale-90 transition";
+  const btn = "w-11 h-11 shrink-0 rounded-full bg-[#1b2333] text-[#f3dc8a] font-black text-lg active:scale-90 transition";
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
@@ -181,7 +186,7 @@ function Dial({
           {fmtEUR(value)}
         </span>
       </div>
-      <div className="flex items-center gap-2 mt-1">
+      <div className="flex items-center gap-1.5 sm:gap-2 mt-1">
         <button type="button" className={btn} onClick={() => onChange(value - range.step)} data-testid={`${id}-minus`} aria-label={`${label} down`}>
           −
         </button>
@@ -211,7 +216,7 @@ function Pie({ own }: { own: number }) {
   const ok = own + 1e-9 >= MANDATE.minOwnership;
   return (
     <div className="flex flex-col items-center">
-      <svg viewBox="0 0 90 90" className="w-24 h-24 sm:w-28 sm:h-28 -rotate-90" role="img" aria-label={`Fund ownership ${(own * 100).toFixed(1)}%`}>
+      <svg viewBox="0 0 90 90" className="w-20 h-20 sm:w-28 sm:h-28 -rotate-90" role="img" aria-label={`Fund ownership ${(own * 100).toFixed(1)}%`}>
         <circle cx={45} cy={45} r={r} fill="none" stroke="#1b2333" strokeOpacity={0.15} strokeWidth={16} />
         <circle
           cx={45}

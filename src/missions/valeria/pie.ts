@@ -31,13 +31,17 @@ export const SHELF: Ingredient[] = [
   { id: "cinnamon", emoji: "🪵", name: "Cinnamon" },
 ];
 
-export const SCROLL: { n: string; text: string }[] = [
-  { n: "I", text: "First, the foundation: it crumbles, yet holds everything up." },
-  { n: "II", text: "The heart: the round fruit behind a thousand fairy-tale curses." },
-  { n: "III", text: "The spirit: tree bark that smells of winter markets." },
-  { n: "IV", text: "The sweetness: white sand — but never from the sea." },
-  { n: "V", text: "Last, the crown: a woven gate of pastry." },
+export const SCROLL: { n: string; slot: string; text: string }[] = [
+  { n: "I", slot: "foundation", text: "First, the foundation: it crumbles, yet holds everything up." },
+  { n: "II", slot: "heart", text: "The heart: the round fruit behind a thousand fairy-tale curses." },
+  { n: "III", slot: "spirit", text: "The spirit: tree bark that smells of winter markets." },
+  { n: "IV", slot: "sweetness", text: "The sweetness: white sand — but never from the sea." },
+  { n: "V", slot: "crown", text: "Last, the crown: a woven gate of pastry." },
 ];
+/** The dish holds exactly one layer per riddle. */
+export const DISH_SIZE = SCROLL.length;
+/** Oven starts close to — but not at — a good setting, so the oven riddle still matters. */
+export const OVEN_START = { temp: 160, minutes: 30 };
 export const OVEN_RIDDLE = "Fire: a half-turn of the dial, like a perfect pivot on court (°C). Time: three quarters of an hour.";
 
 export const TEMP_MIN = 100;
@@ -51,11 +55,34 @@ export interface PieAttempt {
   minutes: number;
 }
 
-export type PieVerdict = { ok: true; text: string } | { ok: false; code: string; text: string };
+export type PieVerdict = { ok: true; text: string } | { ok: false; code: string; text: string; tip: string };
 
 const MIDDLE: IngredientId[] = ["apples", "cinnamon", "sugar"];
 
+/** A gentle, concrete nudge for each failure (shown under the funny verdict). */
+const TIPS: Record<string, string> = {
+  salt: "Riddle IV is sand that is NOT from the sea — the white stuff from a sugar bowl.",
+  onion: "No onion in any riddle — swap it for something from the scroll.",
+  wasabi: "Wasabi is in no riddle (sushi night is another day) — take it out.",
+  base: "Layer 1 (riddle I, the foundation) is the crumbly base: Butter pastry.",
+  crown: "The last layer (riddle V, the crown) must be the Pastry lattice — and only there.",
+  "missing-apples": "Riddle II, the heart: the fairy-tale fruit (think: a poisoned one) — Apples.",
+  "missing-cinnamon": "Riddle III, the spirit: bark that smells of winter markets — Cinnamon.",
+  "missing-sugar": "Riddle IV, the sweetness: white sand that is not from the sea — Sugar.",
+  extra: "Exactly five layers, each ingredient once.",
+  oven: "Set both oven dials.",
+  hot: "Too hot. A half-turn of a dial is 180 — try 170–200 °C.",
+  cold: "Too cold. A half-turn of a dial is 180 — try 170–200 °C.",
+  short: "Not long enough. Three quarters of an hour = 45 min (35–55 is fine).",
+  long: "Too long. Three quarters of an hour = 45 min (35–55 is fine).",
+};
+
 export function bake(a: PieAttempt): PieVerdict {
+  const v = bakeRaw(a);
+  return v.ok ? v : { ...v, tip: TIPS[v.code] ?? "" };
+}
+
+function bakeRaw(a: PieAttempt): { ok: true; text: string } | { ok: false; code: string; text: string } {
   const L = Array.isArray(a.layers) ? a.layers : [];
   if (L.includes("salt")) return { ok: false, code: "salt", text: "🧂 The pie tastes exactly like the Red Sea. The dragon spits it into the pool. A lifeguard blows a whistle." };
   if (L.includes("onion")) return { ok: false, code: "onion", text: "🧅 Everyone in the lobby is crying. Even the dragon. Wrong kind of tears." };

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { validate, type OlyaEvidence } from "../validate";
 import { CLAIMS, RAW_TOKENS, TOKEN, TRUTH, COMPANIES, resultId } from "../data";
-import { computeCalc, founderReply, judgeObjection, passesMandate, signedLen, termMath, type AllSlots } from "../rules";
+import { computeCalc, founderReply, judgeObjection, passesMandate, recordTarget, signedLen, termMath, type AllSlots } from "../rules";
+import { guide } from "../hints";
 import { hints } from "../hints";
 
 const SIG = "M10,40 L60,20 L110,60 L160,20 L210,50";
@@ -80,6 +81,19 @@ describe("olya rules", () => {
 });
 
 describe("olya validate", () => {
+  it("an objection made on a result chip is filed against its raw number — clearing the calculator later can't void it", () => {
+    expect(recordTarget("p-claim-arr", resultId("pawbnb", "arr"))).toBe("p-customers");
+    expect(recordTarget("e-claim-runway", resultId("excuseflow", "runway"))).toBe("e-cash");
+    expect(recordTarget("e-claim-runway", "e-burn")).toBe("e-burn");
+    const e = win();
+    e.objections[0] = { claim: "p-claim-arr", target: recordTarget("p-claim-arr", resultId("pawbnb", "arr")) };
+    e.slots.pawbnb = {}; // player cleared the Pawbnb calculator after the OBJECTION
+    expect(validate(e)).toEqual({ ok: true });
+  });
+  it("has a 3–7 step guided finish", () => {
+    expect(guide.length).toBeGreaterThanOrEqual(3);
+    expect(guide.length).toBeLessThanOrEqual(7);
+  });
   it("accepts the winning IC pack", () => {
     expect(validate(win())).toEqual({ ok: true });
   });

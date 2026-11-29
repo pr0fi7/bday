@@ -37,6 +37,8 @@ interface Props {
 }
 
 const COMPASS = { x: MAP_W - 280, y: 300, r: 200 };
+/** bounding box of everything the player needs (all waypoints, trails, hazards) */
+const WORK = { x0: 450, y0: 950, x1: 3800, y1: 3720 };
 
 type View = { x: number; y: number; w: number };
 const FIT: View = { x: -150, y: -150, w: MAP_W + 300 };
@@ -131,13 +133,24 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
     });
   }, []);
 
-  const fit = useCallback(() => {
-    const aspect = size.h / size.w;
-    const needW = Math.max(MAP_W + 300, (MAP_H + 300) / aspect);
-    setView({ w: needW, x: MAP_W / 2 - needW / 2, y: MAP_H / 2 - (needW * aspect) / 2 });
-  }, [size.w, size.h]);
-  // fit sheet to container whenever it is resized
-  useEffect(() => fit(), [fit]);
+  /** "work" = the area with all waypoints (bigger on phones); "sheet" = the whole map sheet. */
+  const [fitMode, setFitMode] = useState<"work" | "sheet">("work");
+  const fitTo = useCallback(
+    (mode: "work" | "sheet") => {
+      const box = mode === "sheet" ? { x0: -150, y0: -150, x1: MAP_W + 150, y1: MAP_H + 150 } : WORK;
+      const aspect = size.h / size.w;
+      const bw = box.x1 - box.x0;
+      const bh = box.y1 - box.y0;
+      const needW = Math.max(bw, bh / aspect);
+      const cx = (box.x0 + box.x1) / 2;
+      const cy = (box.y0 + box.y1) / 2;
+      setView({ w: needW, x: cx - needW / 2, y: cy - (needW * aspect) / 2 });
+    },
+    [size.w, size.h],
+  );
+  const fit = useCallback(() => setFitMode((m) => (m === "work" ? "sheet" : "work")), []);
+  // re-fit whenever the container is resized or the fit mode toggles
+  useEffect(() => fitTo(fitMode), [fitTo, fitMode]);
 
   useEffect(() => {
     const el = wrap.current;
@@ -189,7 +202,8 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
       onCompass();
       return;
     }
-    const rWp = Math.max(22 * k, 60);
+    // generous touch target: ~30 px on screen around each waypoint
+    const rWp = Math.max(30 * k, 60);
     let best: WaypointId | undefined;
     let bd = Infinity;
     for (const w of Object.values(WAYPOINTS)) {
@@ -268,8 +282,8 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
               <path key="storm" d={c.d} stroke="#c81e3a" strokeWidth={storm ? 2.6 : 1.6} strokeDasharray={storm ? "6 4" : "2 5"} opacity={storm ? 1 : 0.8} vectorEffect="non-scaling-stroke" />
             ))}
         </g>
-        <g fill="#9a5a24" fontSize={56} fontFamily="ui-monospace, monospace" style={{ paintOrder: "stroke" }} stroke="#f4f0e2" strokeWidth={10}>
-          {contours.flatMap((c) =>
+        <g fill="#9a5a24" fontSize={Math.max(56, fs(9))} fontFamily="ui-monospace, monospace" style={{ paintOrder: "stroke" }} stroke="#f4f0e2" strokeWidth={Math.max(10, fs(2.5))}>
+          {contours.filter((c) => c.index || k < 5).flatMap((c) =>
             c.labels.map(([x, y, a], i) => (
               <text key={`${c.level}-${i}`} x={x} y={y} transform={`rotate(${a} ${x} ${y})`} textAnchor="middle" dominantBaseline="middle">
                 {c.level}
@@ -364,7 +378,7 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
         {Object.values(WAYPOINTS).map((w) => {
           const inRoute = route.includes(w.id);
           const mark = marks[w.id];
-          const r = fs(11);
+          const r = fs(13);
           return (
             <g key={w.id} data-testid={`dm-wp-${w.id}`} data-wpx={w.x} data-wpy={w.y}>
               {mark && <circle cx={w.x} cy={w.y} r={r * 1.9} fill="none" stroke="#7b2cbf" strokeWidth={2.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />}
@@ -378,14 +392,14 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
                 />
               )}
               <circle cx={w.x} cy={w.y} r={r} fill={inRoute ? "#e8641b" : "#fffdf5"} stroke="#1f2a24" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-              <text x={w.x} y={w.y + fs(4.5)} textAnchor="middle" fontSize={fs(13)} fontWeight={800} fontFamily="ui-monospace, monospace" fill={inRoute ? "#fff" : "#1f2a24"}>
+              <text x={w.x} y={w.y + fs(5.5)} textAnchor="middle" fontSize={fs(15)} fontWeight={800} fontFamily="ui-monospace, monospace" fill={inRoute ? "#fff" : "#1f2a24"}>
                 {w.id}
               </text>
               <text
                 x={w.x}
                 y={w.y + r + fs(12)}
                 textAnchor="middle"
-                fontSize={fs(10)}
+                fontSize={fs(11)}
                 fontWeight={700}
                 fill="#1f2a24"
                 style={{ paintOrder: "stroke" }}
@@ -506,7 +520,7 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
       </svg>
 
       {/* zoom controls */}
-      <div className="absolute right-2 bottom-2 flex flex-col gap-1">
+      <div className="absolute right-2 top-2 flex flex-row gap-1">
         {[
           ["+", 1 / 1.4, "dm-zoom-in"],
           ["−", 1.4, "dm-zoom-out"],
@@ -514,14 +528,14 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
           <button
             key={id as string}
             data-testid={id as string}
-            className="w-9 h-9 rounded bg-[#1f2a24]/85 text-white text-xl font-bold shadow"
+            className="w-11 h-11 rounded bg-[#1f2a24]/85 text-white text-xl font-bold shadow"
             onClick={() => zoomAt(view.x + view.w / 2, view.y + vh / 2, f as number)}
           >
             {l}
           </button>
         ))}
         <button
-          className="w-9 h-9 rounded bg-[#1f2a24]/85 text-white text-xs font-bold shadow"
+          className="w-11 h-11 rounded bg-[#1f2a24]/85 text-white text-xs font-bold shadow"
           onClick={fit}
           data-testid="dm-zoom-fit"
           title={t.fitTitle}
@@ -530,13 +544,13 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
         </button>
       </div>
       {clock && (
-        <div className="absolute right-2 top-2 md:right-auto md:left-1/2 md:-translate-x-1/2 rounded-lg bg-[#1f2a24]/90 text-[#ffd400] font-mono font-black text-lg px-2.5 py-1 shadow" data-testid="dm-clock">
+        <div className="absolute right-2 top-14 md:top-2 md:right-auto md:left-1/2 md:-translate-x-1/2 rounded-lg bg-[#1f2a24]/90 text-[#ffd400] font-mono font-black text-lg px-2.5 py-1 shadow" data-testid="dm-clock">
           🕑 {clock}
         </div>
       )}
       {lightning && <div className="absolute inset-0 pointer-events-none bg-[#1f2a44]/15" />}
       {storm && (
-        <div className="absolute left-2 top-12 md:left-1/2 md:-translate-x-1/2 md:top-14 pointer-events-none flex items-center gap-2 rounded-lg bg-[#c81e3a]/95 text-white px-2.5 py-1 shadow font-mono" data-testid="dm-storm-badge">
+        <div className="absolute left-2 top-14 md:left-1/2 md:-translate-x-1/2 md:top-14 pointer-events-none flex items-center gap-2 rounded-lg bg-[#c81e3a]/95 text-white px-2.5 py-1 shadow font-mono" data-testid="dm-storm-badge">
           <span className="text-lg">⚡</span>
           <span className="leading-tight">
             <b className="block text-sm">{t.stormBadge(stormTime)}</b>
@@ -545,7 +559,7 @@ export function MapView({ route, measuredTrail, ruler, storm, stormTime, lightni
         </div>
       )}
       {ruler.length > 1 && (
-        <div className="absolute left-2 top-12 rounded bg-[#1565c0] text-white text-xs font-mono px-2 py-1 shadow" data-testid="dm-ruler-readout">
+        <div className="absolute left-2 top-14 rounded bg-[#1565c0] text-white text-xs font-mono px-2 py-1 shadow" data-testid="dm-ruler-readout">
           {t.airline((rulerLen / 1000).toFixed(2).replace(".", t.decimal))}
         </div>
       )}

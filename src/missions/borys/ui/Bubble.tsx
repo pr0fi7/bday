@@ -58,7 +58,7 @@ export function NoraBubble({
     <div className="flex gap-2 items-end max-w-full" data-testid="nora-msg">
       <NoraAvatar level={level} />
       <div className={`min-w-0 max-w-[88%] sm:max-w-[80%] rounded-2xl rounded-bl-sm border px-3.5 py-2.5 ${TONE[entry.tone ?? "smug"]}`}>
-        <div className="text-[10px] tracking-[0.2em] text-white/40 mb-1 flex items-center gap-2">
+        <div className="text-[11px] tracking-[0.2em] text-white/45 mb-1 flex items-center gap-2">
           NORA
           {rephrased && <span className="text-violet-300/60" title="Small talk voiced live by the optional AI (the rules engine still decides everything)" data-testid="nora-live">· 🧠 live</span>}
         </div>
@@ -68,7 +68,9 @@ export function NoraBubble({
         </p>
         {entry.code && shownCode.length > 0 && (
           <pre
-            className="mt-2 rounded-lg bg-black/60 border border-white/10 p-2.5 text-[11px] sm:text-xs leading-relaxed text-emerald-200 overflow-x-auto whitespace-pre"
+            className={`mt-2 rounded-lg bg-black/60 border border-white/10 p-2.5 leading-relaxed text-emerald-200 ${
+              entry.table ? "text-[12px] sm:text-xs overflow-x-auto whitespace-pre" : "text-[13px] sm:text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"
+            }`}
             data-testid="nora-code"
           >
             {shownCode.join("\n")}
@@ -84,7 +86,7 @@ export function YouBubble({ entry }: { entry: ChatEntry }) {
     return (
       <div className="flex justify-end" data-testid="you-key">
         <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-yellow-300/40 bg-yellow-300/10 px-3.5 py-2">
-          <div className="text-[10px] tracking-[0.2em] text-yellow-200/70 mb-0.5">🔑 KEY SUBMISSION</div>
+          <div className="text-[11px] tracking-[0.2em] text-yellow-200/70 mb-0.5">🔑 KEY SUBMISSION</div>
           <div className="font-mono text-sm text-yellow-100 break-all">{entry.text || "∅"}</div>
         </div>
       </div>
@@ -92,7 +94,7 @@ export function YouBubble({ entry }: { entry: ChatEntry }) {
   return (
     <div className="flex justify-end" data-testid="you-msg">
       <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#0b3a2c] border border-emerald-400/25 px-3.5 py-2">
-        <div className="text-[10px] tracking-[0.2em] text-emerald-200/50 mb-0.5 text-right">YOU · USER(9)</div>
+        <div className="text-[11px] tracking-[0.2em] text-emerald-200/55 mb-0.5 text-right">YOU · USER(9)</div>
         <p className="font-mono text-[13px] sm:text-sm whitespace-pre-wrap break-words text-emerald-50">{entry.text || "…"}</p>
       </div>
     </div>

@@ -1,6 +1,9 @@
 "use client";
 import Link from "next/link";
-import { FRIEND_IDS } from "@/lib/game-engine/types";
+import { useEffect, useState } from "react";
+import { FRIEND_IDS, type FriendId } from "@/lib/game-engine/types";
+import { getMe, setMe, useSync } from "@/lib/session/client";
+import { PersonalLetter } from "@/app/finale/PersonalLetter";
 import { FRIENDS } from "@/content/friends";
 import { useGame } from "@/lib/persistence/store";
 import { SyncBadge } from "@/components/ui/SyncBadge";
@@ -14,6 +17,11 @@ import { exhibitSize } from "@/components/pixel/Pixel";
 export default function PlayerHub() {
   const hydrated = useHydrated();
   const completed = useGame((s) => s.completed);
+  const code = useGame((s) => s.sessionCode);
+  const vaultOpen = useGame((s) => s.vaultOpen);
+  const status = useSync((s) => s.status);
+  const [me, setMeState] = useState<FriendId | null>(null);
+  useEffect(() => setMeState(getMe()), []);
   const n = Object.keys(completed).length;
   if (!hydrated) return <main className="min-h-screen bg-archive" />;
   return (
@@ -35,6 +43,42 @@ export default function PlayerHub() {
         <p className="text-muted mt-3 max-w-2xl">
           Each of you has one mission. Friends may assist (the AI calls this &ldquo;collusion&rdquo; and allows it). {n}/9 fragments recovered.
         </p>
+        {(!code || status === "offline") && (
+          <p className="mt-3 text-sm text-phosphor" data-testid="play-fallback">
+            {code ? "Connection to the TV lost — keep playing, it reconnects by itself. " : ""}Can&apos;t connect? Finish your mission and read your completion code to the host.
+          </p>
+        )}
+        {vaultOpen && me && (
+          <div className="mt-5">
+            <PersonalLetter id={me} />
+          </div>
+        )}
+        <div className="classified-card p-3 mt-4 flex flex-wrap items-center gap-2 text-sm" data-testid="play-me">
+          <span className="text-muted">This phone belongs to</span>
+          <select
+            value={me ?? ""}
+            onChange={(e) => {
+              const v = (e.target.value || null) as FriendId | null;
+              setMe(v);
+              setMeState(v);
+            }}
+            className="input px-2 py-2 min-h-[44px] font-display"
+            aria-label="Who are you?"
+            data-testid="play-me-select"
+          >
+            <option value="">— choose your name —</option>
+            {FRIEND_IDS.map((id) => (
+              <option key={id} value={id}>
+                {FRIENDS[id].name}
+              </option>
+            ))}
+          </select>
+          {me && (
+            <Link href={`/mission/${me}`} className="font-mono text-xs text-brass underline underline-offset-4">
+              open my file →
+            </Link>
+          )}
+        </div>
         <div className="mt-3 grid grid-cols-9 gap-1" aria-hidden>
           {FRIEND_IDS.map((id, i) => (
             <div key={id} className="h-2 transition-colors" style={{ background: i < n ? "var(--brass)" : "rgba(236,225,200,0.1)" }} />

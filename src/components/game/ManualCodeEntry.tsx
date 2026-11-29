@@ -30,7 +30,7 @@ export function ManualCodeEntry() {
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
           onKeyDown={(e) => e.key === "Enter" && submit()}
-          placeholder="OLYA-XXXXXX"
+          placeholder={`${FRIENDS.olya.codePrefix}-XXXXXX`}
           className="input flex-1 min-w-0 px-3 py-2 font-mono tracking-widest uppercase"
           data-testid="manual-code"
         />

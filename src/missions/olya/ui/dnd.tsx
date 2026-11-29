@@ -35,12 +35,15 @@ export function DndProvider({
   setHeld,
   onCombine,
   accepts,
+  onTapIdle,
   children,
 }: {
   held: string | null;
   setHeld: (id: string | null) => void;
   onCombine: (a: string, b: string) => void;
   accepts: (src: string, target: string) => boolean;
+  /** a tap while nothing is held; return true if it was handled (e.g. a raw number jumps into its calculator slot) */
+  onTapIdle?: (id: string) => boolean;
   children: ReactNode;
 }) {
   const [ghost, setGhost] = useState<Ghost | null>(null);
@@ -85,7 +88,9 @@ export function DndProvider({
   };
 
   const tap = (id: string) => {
-    if (held == null) setHeld(id);
+    if (held == null) {
+      if (!onTapIdle?.(id)) setHeld(id);
+    }
     else if (held === id) setHeld(null);
     else {
       const h = held;

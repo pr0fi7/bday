@@ -1,7 +1,7 @@
 "use client";
 import { motion } from "framer-motion";
 import { ROOMS, SPOTS, VIEW, pawTrail, type Spot } from "../apartment";
-import { DOG_NAME } from "../content";
+import { DOG_KIND, DOG_NAME } from "../content";
 import { HAND, INK, SERIF } from "./theme";
 
 export interface ApartmentProps {
@@ -10,7 +10,10 @@ export interface ApartmentProps {
   targetRoom: string | null;
   fromPoint: { x: number; y: number };
   dogAt: { x: number; y: number };
-  finalUnlocked: boolean;
+  /** the spot Benjamin is sniffing at (pulses) */
+  glowSpot: string | null;
+  /** black-box hunt: the spot whose object is in hand */
+  carrying: string | null;
   onSearch: (s: Spot) => void;
   onDog: () => void;
   isTest: boolean;
@@ -89,7 +92,8 @@ export function Apartment(p: ApartmentProps) {
       {SPOTS.map((s) => {
         const done = p.searched.includes(s.id);
         const envOpen = s.envelope && p.openedEnvelopes.includes(s.envelope);
-        const glow = s.final && p.finalUnlocked;
+        const glow = p.glowSpot === s.id;
+        const held = p.carrying === s.id;
         return (
           <g
             key={s.id}
@@ -108,10 +112,10 @@ export function Apartment(p: ApartmentProps) {
               width={s.w}
               height={s.h}
               rx="4"
-              fill={done ? "rgba(90,60,30,.12)" : "rgba(255,252,240,.85)"}
+              fill={held ? "rgba(224,184,90,.55)" : done ? "rgba(90,60,30,.12)" : "rgba(255,252,240,.85)"}
               stroke={glow ? "#c8553d" : INK}
               strokeOpacity={glow ? 1 : 0.5}
-              strokeWidth={glow ? 2 : 1}
+              strokeWidth={glow ? 2.5 : 1}
               strokeDasharray={done ? "0" : "3 2"}
               className={glow ? "animate-pulse" : "hover:fill-white"}
             />
@@ -134,7 +138,7 @@ export function Apartment(p: ApartmentProps) {
             )}
             {done && (
               <text x={s.x + s.w - 6} y={s.y + 9} fontSize="8" textAnchor="middle" style={{ pointerEvents: "none" }}>
-                {s.envelope ? (envOpen ? "✉️" : "📩") : "✓"}
+                {s.envelope ? (envOpen ? "✉️" : "📩") : s.postcard ? "📮" : "✓"}
               </text>
             )}
           </g>
@@ -145,7 +149,7 @@ export function Apartment(p: ApartmentProps) {
       <motion.g
         data-testid="dog"
         role="button"
-        aria-label={`${DOG_NAME} the dog`}
+        aria-label={`${DOG_NAME} the ${DOG_KIND}`}
         className="cursor-pointer"
         onClick={p.onDog}
         initial={false}
@@ -163,7 +167,8 @@ export function Apartment(p: ApartmentProps) {
         >
           🐕
         </motion.text>
-        <text y="-15" fontSize="6.5" textAnchor="middle" fill={INK} fontFamily={HAND} fontWeight="bold" style={{ pointerEvents: "none" }}>
+        <title>{`${DOG_NAME} the ${DOG_KIND} — tap me`}</title>
+        <text y="-15" fontSize="8" textAnchor="middle" fill={INK} fontFamily={HAND} fontWeight="bold" style={{ pointerEvents: "none" }}>
           {DOG_NAME}
         </text>
       </motion.g>

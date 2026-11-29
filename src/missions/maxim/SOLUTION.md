@@ -1,9 +1,9 @@
-# Maxim — The Council of Nine (ORGANIZER ONLY)
+# Maksym — The Council of Nine (ORGANIZER ONLY)
 
-~5–7 min. Three steps: **Talk → Deal → Vote**. Live meeple meters (top) show each group's approval
-(white tick = 70 needed), the budget bar and the ♿ legal check. A "❔ How to play" tutorial (5 cards) opens on
-first BEGIN (never under ?e2e=1). The Deal tab shows a one-line "what to do now" banner (`deal-next`); the vote
-button pulses once ♿ ✓, budget ok and ≥ 3/4 YES.
+Design estimate ~5 min first-time (automation-verified, NOT human-tested). Three steps: **Talk → Deal → Vote**. Live meeple meters (top) show each group's approval
+(white tick = 70 needed), the budget bar and the ♿ legal check. A "❔ How to play" tutorial (3 cards) opens on
+first BEGIN (never under ?e2e=1). The Deal tab shows a one-line "what to do now" banner (`deal-next`); the banner turns green
+and the vote button pulses for ANY valid package (♿ ✓, budget ok, ≥ 3/4 YES) — unused unlocked tokens don't block it.
 
 Win (re-checked by `validate.ts`): post-news cost ≤ €100k, Step-free access = **Ramp + lift** (law §7),
 no broken deal, the storm news acknowledged, every deal token used was unlocked by a recorded question,
@@ -12,8 +12,12 @@ and ≥ 3 of 4 groups at ≥ 70 without a veto.
 ## 1. Talk (free text) — positions vs interests
 "What do you want?" only repeats the loud public position. A group opens up (→ free deal token) when the
 player asks **why** / what they could live with about their position topic, or asks straight at the hidden need.
-An open probe without a topic ("What bothers you most?", "What do you really need?" — also the 2nd chip)
-earns a **clue**; any real follow-up after the clue then reveals (two-step, `primer` recorded in evidence).
+A bare **"Why?"** (or "what's the reason for your demand?") reveals at once — in that chat it means "why that
+demand?". An open probe without a topic ("What bothers you most?", "What would make you happy?" — also the 2nd chip)
+earns a **clue**; a genuine follow-up then reveals ("go on", "tell me more", "which nights?", anything about the clue's
+topic, or a ≥3-word question). Meaningless filler after a clue ("ok", "asdf", "lol") does NOT reveal — the rep nudges
+instead. (`primer` recorded in evidence; the validator re-runs the same logic.) After 2 questions without a reveal a
+small coach line suggests a why-question. Chips only fill the input.
 | Group | One-step examples | Hidden need → deal |
 |---|---|---|
 | 🏘️ Residents (Pani Halyna) | "Why no late screenings?", "Would weekends be ok?", "Do you work early?" | weeknights only → **Quiet weeknights** (clashes with "Every night") |

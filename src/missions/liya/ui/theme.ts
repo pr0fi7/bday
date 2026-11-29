@@ -3,9 +3,10 @@ export const PAPER = "#f6eedb";
 export const TERRACOTTA = "#c8553d";
 export const TEAL = "#2a7f7f";
 export const MUSTARD = "#e0a526";
-export const HAND = "'Segoe Print','Bradley Hand','Comic Neue','Comic Sans MS','Chalkboard SE',cursive";
-export const SERIF = "Georgia,'Times New Roman',serif";
-export const TYPE = "'Courier New',Courier,monospace";
+/** Fraunces (bundled locally) — readable on every phone; used italic for the "handwritten" bits. */
+export const HAND = "var(--ff-display), Georgia, serif";
+export const SERIF = "var(--ff-display), Georgia, 'Times New Roman', serif";
+export const TYPE = "var(--ff-label), 'Courier New', Courier, monospace";
 
 export const paperBg = {
   backgroundColor: "#efe4cc",

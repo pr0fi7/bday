@@ -15,13 +15,15 @@ export const FINALE = {
   groupMessage:
     "Thank you for being here tonight, and for everything before tonight. I could not have become who I am without each of you. This whole thing was a very elaborate way to say it: you matter.",
   signature: "— the Subject (yes, it was me all along)",
-  /** Used when /media/song/finale.lrc is missing. [mm:ss.xx] timestamps. */
-  fallbackLyrics: `[00:00.00]♪ (instrumental intro) ♪
-[00:05.00][ORGANIZER: put finale.mp3 and finale.lrc into /public/media/song/]
-[00:10.00]Nine fragments in the archive
-[00:15.00]Nine people in the room
-[00:20.00]The AI said "he did it alone"
-[00:25.00]The AI was wrong — and so, so soon
-[00:30.00]You matter, you matter
-[00:35.00]Thank you for who I became`,
+  /**
+   * Shown when /media/song/finale.lrc is missing. [mm:ss.xx] timestamps.
+   * Deliberately NOT song lyrics (they would not match a real song): neutral captions only.
+   * To show real lyrics, add public/media/song/finale.lrc.
+   */
+  fallbackLyrics: `[00:00.00]♪
+[00:06.00]Nine fragments recovered.
+[00:12.00]Nine people in this room.
+[00:18.00]One archive, complete at last.
+[00:24.00]Thank you.
+[00:30.00]♪`,
 };

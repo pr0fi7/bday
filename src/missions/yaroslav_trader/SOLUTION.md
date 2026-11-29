@@ -1,92 +1,83 @@
-# Yaroslav (Trader) — "Market Crash" — ORGANIZER ONLY
+# Yaro (the trader) — "Market Crash" — ORGANIZER ONLY
 
 Real daily bars (Yahoo Finance, bundled in `src/data/historical-prices/2025-feb-may.json`, never altered).
-Replay starts at the 2025-03-03 close with $10,000. Orders entered on day *t* act from the open of *t+1* (no look-ahead).
-**Win = equity ≥ $12,500 (+25%) at any close. Bust = equity < $8,500 at any close.**
-All numbers below were produced by `engine.ts` and are asserted in `__tests__/yaroslav_trader.test.ts`.
+Replay starts at the **2025-03-24 close** with **$10,000** (chart history from 2025-02-03 is visible).
+Orders entered on day *t* act from the open of *t+1* (no look-ahead).
 
-## Broker rules (pass 3: leverage + pro tools)
-- **Leverage 1× / 2× / 3× / 5× per position, isolated margin.** You type the *margin* (your money); position = margin × leverage.
-  Max **$4,000 margin per stock** (40% of the start); total margin + fee ≤ equity (buying power).
-- **Maintenance margin = 50% of the position's margin.** Liquidation when a position has lost half its margin:
-  liq price = entry ∓ 50%/L (5× → 10% adverse move, 3× → 16.7%, 2× → 25%, 1× → 50%). Shown in the ticket, the position
-  table and as a pink LIQ line on the chart. Margin level per position = (margin + P&L) / margin; the tape pauses with a
-  **MARGIN CALL** alert (once per run) under 70%, and on every liquidation.
-- Stops, take-profits and liquidations are evaluated on the **real daily high/low**. If the **open gaps past** the stop /
-  liquidation price, the exit fills **at the open** (worse — honest gap risk, you can lose more than the buffer).
-  A take-profit gapped through fills at the (better) open. If stop and take-profit are both inside one day's range, the
-  **stop counts first** (conservative: daily bars can't tell the order).
-- **Limit entries (GTC):** fill at the open if the open is at/better than the limit, else at the limit if the day's range
-  touches it. A position opened by an intraday limit fill can be stopped/liquidated that day but cannot take profit that day.
-  Working limits can be cancelled (cancel acts from the next open).
-- **Brackets:** SL / TP chips (in % from the fill price) on the ticket; the held position's SL/TP prices can be edited
-  (takes effect from the next open). The ticket warns when the SL is beyond the liquidation price.
-- Fee 0.1% per fill. Financing 6%/yr on the borrowed part (position − margin), charged each close (3× $12k ≈ $1.90/day).
-- Watchlist (last, ±%, 20-day sparkline), position table (size, margin, avg → last, P&L & ROE, liq, SL/TP, margin level),
-  account panel (balance, used/free margin, buying power, margin level, financing, margin-usage bar).
-- **Drawing tools** (left of the chart): trend line (2 taps), horizontal line (1 tap), Fibonacci retracement
-  (2 taps: first = 100%, second = 0; levels 0/23.6/38.2/50/61.8/78.6/100 with prices), tap a drawing to select → ⌫ deletes,
-  CLR clears the symbol; Esc cancels. Picking a tool pauses the tape. Drawings persist per symbol (mission state).
-  Purely visual — no effect on the result.
+**Birthday rules (default): WIN = equity ≥ $11,000 (+10%) at any close. LOSE = equity < $8,000 at any close.**
+**Hard mode** (optional toggle next to the goal line, default OFF, only switchable before the run's first order):
+goal $12,500 (+25%), same $8,000 floor. The evidence carries `hard: true` and the validator re-checks that goal.
+All numbers below were produced by `engine.ts` and are asserted in `__tests__/`.
 
-## How the live tape works
-- Auto-plays (after the first-open briefing cards are dismissed): one session every 1.2 s at 1× (2× / 4×, ❚❚, ⏭, +5, ↺).
-  The intraday wiggle and `LIVE hh:mm ET (sim)` clock are a labelled cosmetic animation; every fill, stop, liquidation,
-  equity mark and the validator use only the real daily OHLC.
-- Auto-pauses on: 03-04, **04-02 (Liberation Day, after the close)**, 04-03, 04-04, 04-09, 05-12 headlines; liquidations;
-  goal / bust / end of tape; once per run on a margin call or when equity closes under $9,250.
-- e2e (`?e2e=1`): tape does not auto-start; 40 ms/session with no animation when ▶ is pressed; no briefing popup.
+## Broker rules
+- Leverage 1× / 2× / 3× / 5× per position, isolated margin. You type the *margin*; position = margin × leverage,
+  min position $100, max **$4,000 margin per stock**. Buying power: margin + fee of every open/queued order ≤ equity.
+  The account panel shows exactly that rule as **Avail. margin** (and "Max position" = min(avail, $4k) × 5).
+- Liquidation when a position has lost half its margin (5× → 10% adverse move, 3× → 16.7%, 2× → 25%, 1× → 50%),
+  checked on the real daily high/low; an opening gap past a stop / liquidation fills at the open (worse).
+  Stop before take-profit when both are inside one day's range. Fee 0.1% per fill, financing 6%/yr on the borrowed part.
+- Limit orders (GTC), SL/TP brackets, drawing tools (trend line, horizontal level, Fibonacci — all by taps; drawing
+  pauses the tape). Purely visual tools have no effect on the result.
 
-## Main solution (≈ 1–2 minutes)
-1. Let the tape run (resume after the 03-04 headline). It stops on **2025-04-02**: "After the close: US announces sweeping
-   'Liberation Day' tariffs".
-2. Select **AAPL** → **SELL / SHORT** → Market → margin **$4,000** → **3×** → **Short AAPL $12,000 · 3×**.
+## Live tape
+- Auto-plays after the briefing (5 cards): one session every 1.2 s at 1× (2× / 4×, ❚❚, ⏭, +5, ↺).
+  **You trade while paused**: while the tape plays or a session is still forming, the order button reads
+  "❚❚ Pause the tape to trade" and pressing it pauses (and snaps to the real close). So every estimate / pre-check
+  uses a visible close; fills of the forming session are hidden until it closes (no future-price leakage).
+- Auto-pauses on: **04-02 (Liberation Day, after the close)** ≈ 8–10 s after the briefing at 1×, 04-03, 04-04,
+  04-09, 05-12 headlines; liquidations; goal / bust / end of tape; once per run on a margin call or equity < $8,750.
+  03-26 (car tariffs) is a quiet headline (no stop). 03-04 is background in the News tab.
+- A reload mid-run resumes **paused** on the saved day (press ▶). A fresh run auto-plays.
+- Memes: "cousin on Telegram" two sessions in (03-26); "vibes is not a risk model" on the 04-03 crash.
+- e2e (`?e2e=1`): no auto-start, 40 ms/session without animation, no briefing, no memes.
+
+## Main solution (≈ 1–2 minutes of play)
+1. Let the tape run. It stops on **2025-04-02**: "After the close: US announces sweeping 'Liberation Day' tariffs".
+2. Tap **AAPL** → **SELL / SHORT** → Market → **$4k** → **2×** → **Short AAPL $8,000 · 2×**.
 3. Same for **TSLA**.
-4. ▶ Resume (pauses again on the 04-03 and 04-04 headlines — resume each time).
+4. ▶ Resume (pauses again on the 04-03 crash headline — resume).
 
 | close | equity | note |
 |---|---|---|
-| 2025-04-03 | $10,019.38 | shorts fill at the open: AAPL 205.54 (liq 239.80), TSLA 265.29 (liq 309.50), fees $12 each |
-| 2025-04-04 | $12,139.97 | |
-| 2025-04-07 | **$12,817.90** | **GOAL HIT** — tape stops |
+| 2025-04-03 | ≈ $10,013 | shorts fill at the open: AAPL 205.54, TSLA 265.29 |
+| 2025-04-04 | **$11,428** | **GOAL HIT** — tape stops |
 
 5. **Submit track record** → reward screen.
-Evidence: `{ mode: "trade", orders: [{placedDay: 41, symbol: "AAPL", action: "open", side: "short", notional: 12000, leverage: 3}, {…TSLA…}], claimDay: 44 }`.
+Evidence: `{ mode: "trade", orders: [{placedDay: 41, symbol: "AAPL", action: "open", side: "short", notional: 8000, leverage: 2}, {…TSLA…}], claimDay: 43 }`.
 
-## Balance (why leverage is a decision, not a cheat code)
-Same Liberation-Day read (short AAPL + TSLA, $4,000 margin each):
+## Balance (simulated with engine.ts, $4,000 margin per stock)
+Same Liberation-Day read (short AAPL + TSLA placed 04-02):
 
-| leverage | result |
-|---|---|
-| 1× | never reaches +25% (peaks $11,291 on 04-08) — **leverage is required** |
-| 2× | wins 04-08 ($12,575) |
-| 3× | wins 04-07 ($12,818) |
-| 5× | wins 04-04 ($13,564) |
-| 3× with $3,000–3,500 margin | wins 04-08; at 2× those sizes don't make it before the 04-09 squeeze |
+| leverage | birthday rules ($11,000) | Hard mode ($12,500) |
+|---|---|---|
+| 1× | wins 04-08 ($11,291) | never (peak $11,291) |
+| 2× | wins 04-04 ($11,428) | wins 04-08 ($12,575) |
+| 3× | wins 04-04 ($12,140) | wins 04-07 ($12,818) |
+| 5× | wins 04-04 ($13,564) | wins 04-04 ($13,564) |
 
-Other reads that win: **buy the panic** on 04-08 (long NVDA+TSLA 2×–5× → won 04-09 on the tariff pause), long NVDA+TSLA
-placed 04-04 at 2×–5× (won 04-07/04-09), **short the March slide** from 03-03 at 2×–5×.
-Too much leverage on a sound-ish idea punishes: long NVDA+TSLA placed 04-07 (catching the knife) at 3×/5× busts on 04-08.
+Other reads that win (birthday rules): short AAPL+TSLA right at the start (03-24) at any leverage (the market slid into
+April), buy the panic on 04-08 (long NVDA+TSLA → wins 04-09 on the tariff pause), long NVDA+TSLA placed 04-04.
+Reads that lose: doing nothing (expires at $10,000), going long at the start or on 04-02 at 2–5× (bust 04-04 / 04-08;
+5× has TSLA liquidated intraday 04-04), shorting after the crash on 04-04 at 2–5× (bust on the 04-09 squeeze).
 
-**Wrong side, max leverage:** long AAPL+TSLA on 04-02 at 5× → TSLA liquidated intraday 04-04 at 238.76, account busts that
-close ($6,261). 2× / 3× longs bust on 04-07 / 04-04. Shorting *after* the crash (04-04) at 5× is liquidated and busts 04-07.
-
-**Not a coin flip** — every day × side × pair, $4,000 margin each, held (n = 1,180 per leverage):
+**Not automatic** — every entry day × side × each of the 10 pairs, $4,000 margin each, held to the end (n = 880 per
+leverage; includes many "obvious" post-crash entries):
 
 | leverage | win | bust | expired | any liquidation |
 |---|---|---|---|---|
-| 1× | 5.7% | 21.0% | 73.3% | 0% |
-| 2× | 21.3% | 48.1% | 30.7% | 1.5% |
-| 3× | 30.1% | 48.2% | 21.7% | 6.1% |
-| 5× | 31.4% | 54.6% | 14.1% | 21.4% |
+| 1× | 33.0% | 10.3% | 56.7% | 0% |
+| 2× | 44.8% | 23.6% | 31.6% | 4.7% |
+| 3× | 49.3% | 28.3% | 22.4% | 7.6% |
+| 5× | 51.9% | 37.0% | 11.0% | 20.9% |
 
-Random gambling wins about 1 in 3 at best and busts more often than it wins at every leverage ≥ 2×; the informed read
-(short into the tariff announcement, or buy the 04-08/04-09 panic) wins at any sensible leverage.
+Single-stock random entries win 13% (1×) … 47% (5×). The +10% birthday goal is deliberately forgiving (it's a party),
+but you still need a direction and a moment: flat never wins, the wrong side busts, and the informed read (short into
+the tariff announcement) wins at every leverage. Hard mode restores the original "leverage is required" balance.
 
-## Risk Desk (alternative challenge) — unchanged
-Unlocks after 3 logged failed attempts (bust, expired, or a run abandoned after ≥ 5 sessions — the ↺ button), or
-immediately for the organizer (admin mode). Long-only book entered at the 04-02 close, ≥ $10,000 exposure, total loss ≤ $450
-through 04-08. Lesson: a stop does NOT protect you from an overnight gap.
+## Risk Desk (fallback challenge, analytical)
+Unlocks after **2** logged failed attempts (bust, expired, or a run abandoned with ↺ after ≥ 5 sessions), or once the
+player has revealed **2 hints**, or immediately for the organizer (admin mode). Long-only book entered at the 04-02
+close, ≥ $10,000 exposure, total loss ≤ $450 through 04-08. Lesson: a stop does NOT protect you from an overnight gap.
 
 | name | size | stop | result |
 |---|---|---|---|
@@ -96,6 +87,8 @@ through 04-08. Lesson: a stop does NOT protect you from an overnight gap.
 | AAPL, NVDA | $0 | — | |
 
 Total loss $371.20 ≤ $450 → **Run stress test** → **Submit risk plan**.
+Note: the "2 hints" unlock is a UI gate (the validator accepts `unlock: {by: "hints"}`); the risk book itself is fully
+re-simulated by the validator.
 
 ## GM skip
 If all else fails, admin mode exposes the shell's **GM SKIP** button.

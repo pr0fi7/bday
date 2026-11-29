@@ -5,7 +5,7 @@ export const TICKER = [
   "BREAKING: the AI attempted to block with a spreadsheet",
   "Statistics desk: 100% of spikes eventually go down. Gravity remains undefeated",
   "Replay shows the ball was IN. The AI responds with a 40-slide PowerPoint saying OUT",
-  "Myroslav's vertical jump has been reclassified as low orbit by the space agency",
+  "Myro's vertical jump has been reclassified as low orbit by the space agency",
   "Reminder from the federation: the net is not a hammock",
   "Local grandma in row 3: 'In my day we served underhand and we were grateful'",
   "Sponsor message: borshch, the official isotonic drink of rotation 4",

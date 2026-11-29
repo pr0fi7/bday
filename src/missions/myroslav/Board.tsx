@@ -25,21 +25,31 @@ export interface BoardProps {
   onDrop: (role: Role, p: Pt) => void;
   lines?: { a: Pt; b: Pt; bad?: boolean }[];
   heat?: HeatCell[];
+  /** tap→tap placement: notified when a player is selected / unselected */
+  onSelect?: (role: Role | null) => void;
+  /** a marker for the AI's serve target (our weakest square) */
+  target?: Pt | null;
 }
 
 export const VB = { x: -1.2, y: -1.6, w: 11.4, h: 11.5 };
 
-const R = 0.44;
+/** Token radius (m). Big enough for a finger: ~36 px on a 390 px phone, hit area ~52 px. */
+const R = 0.58;
+const HIT = R + 0.25;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const round = (v: number) => Math.round(v * 10) / 10;
 const heatColor = (q: number) => (q >= 0.8 ? "#22c55e" : q >= 0.55 ? "#facc15" : q >= 0.3 ? "#f97316" : "#ef4444");
 
 export function Board(props: BoardProps) {
-  const { pieces, interactive, onDrop, lines = [], heat = [] } = props;
+  const { pieces, interactive, onDrop, lines = [], heat = [], onSelect, target } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ role: Role; sx: number; sy: number; moved: boolean } | null>(null);
   const [dragPos, setDragPos] = useState<{ role: Role; p: Pt } | null>(null);
-  const [selected, setSelected] = useState<Role | null>(null);
+  const [selected, setSelectedRaw] = useState<Role | null>(null);
+  const setSelected = (r: Role | null) => {
+    setSelectedRaw(r);
+    onSelect?.(r);
+  };
 
   const toWorld = (e: RPointerEvent): Pt => {
     const r = svgRef.current!.getBoundingClientRect();
@@ -52,7 +62,18 @@ export function Board(props: BoardProps) {
     if (!interactive) return;
     e.stopPropagation();
     svgRef.current?.setPointerCapture(e.pointerId);
-    drag.current = { role, sx: e.clientX, sy: e.clientY, moved: false };
+    // finger rings overlap when players stand close: pick the token whose centre is nearest to the finger
+    const w = toWorld(e);
+    let best = role;
+    let bd = Infinity;
+    for (const pc of pieces) {
+      const dd = Math.hypot(pc.p.x - w.x, pc.p.y - w.y);
+      if (dd < bd) {
+        bd = dd;
+        best = pc.role;
+      }
+    }
+    drag.current = { role: bd <= HIT ? best : role, sx: e.clientX, sy: e.clientY, moved: false };
   };
   const move = (e: RPointerEvent) => {
     const d = drag.current;
@@ -69,7 +90,16 @@ export function Board(props: BoardProps) {
       if (d.moved) {
         onDrop(d.role, toWorld(e));
         setSelected(null);
-      } else setSelected((s) => (s === d.role ? null : d.role));
+      } else {
+        // While a player is selected, a tap on the transparent finger-ring of a piece (outside its visible disc)
+        // is a placement — so you can put a player right next to another one (or nudge him a little).
+        const w = toWorld(e);
+        const hitP = pieces.find((pc) => pc.role === d.role)?.p;
+        if (selected && hitP && Math.hypot(w.x - hitP.x, w.y - hitP.y) > R * 0.9) {
+          onDrop(selected, w);
+          setSelected(null);
+        } else setSelected(selected === d.role ? null : d.role);
+      }
       setDragPos(null);
       return;
     }
@@ -120,6 +150,15 @@ export function Board(props: BoardProps) {
         <circle cx={TARGET.x} cy={TARGET.y} r={0.55} fill="none" stroke="#ffb703" strokeWidth={0.08} />
         <circle cx={TARGET.x} cy={TARGET.y} r={0.15} fill="#ffb703" />
       </g>
+      {target && (
+        <g pointerEvents="none" data-testid="ai-target">
+          <circle cx={target.x} cy={target.y} r={0.62} fill="none" stroke="#7dd3fc" strokeWidth={0.09} strokeDasharray="0.18 0.12" />
+          <text x={target.x} y={target.y + 0.12} fontSize={0.36} textAnchor="middle" fill="#7dd3fc" fontWeight={900}>
+            🎯
+          </text>
+        </g>
+      )}
+      {selected && <rect x={0} y={0} width={COURT} height={COURT} fill="#fff" opacity={0.06} pointerEvents="none" />}
       {lines.map((l, i) => (
         <line
           key={i}
@@ -147,14 +186,14 @@ export function Board(props: BoardProps) {
             data-x={p.x}
             data-y={p.y}
           >
-            <circle r={R + 0.35} fill="transparent" />
+            <circle r={HIT} fill="transparent" />
             {sel && <circle r={R + 0.2} fill="none" stroke="#fff" strokeWidth={0.08} strokeDasharray="0.15 0.1" />}
             <circle r={R} fill={ROLE_COLOR[pc.role]} stroke={pc.bad ? "#ff1744" : "#0b1d3a"} strokeWidth={pc.bad ? 0.14 : 0.06} />
-            <text y={0.13} fontSize={pc.role.length > 2 ? 0.33 : 0.4} textAnchor="middle" fontWeight={900} fill={dark ? "#0b1d3a" : "#fff"}>
+            <text y={0.15} fontSize={pc.role.length > 2 ? 0.42 : 0.5} textAnchor="middle" fontWeight={900} fill={dark ? "#0b1d3a" : "#fff"}>
               {pc.role}
             </text>
             {pc.tag && (
-              <text y={R + 0.38} fontSize={0.28} textAnchor="middle" fill="#fff" fontWeight={700} style={{ paintOrder: "stroke" }} stroke="#0b1d3a" strokeWidth={0.08}>
+              <text y={R + 0.38} fontSize={0.32} textAnchor="middle" fill="#fff" fontWeight={700} style={{ paintOrder: "stroke" }} stroke="#0b1d3a" strokeWidth={0.08}>
                 {pc.tag}
               </text>
             )}

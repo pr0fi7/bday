@@ -3,7 +3,7 @@ import { BASE } from "./base";
 
 export const FRIENDS_B = {
   liya_dog: {
-    label: "Liya's dog",
+    label: "Benjamin the corgi",
     palette: { ...BASE, c: "#d9a15e", C: "#a8692f", l: "#f3d7a6", p: "#e86a7a" },
     rows: [
       "........................",

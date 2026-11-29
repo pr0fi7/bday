@@ -3,7 +3,11 @@
  * This is the offline brain AND the validator's re-check for keyword reveals.
  * Generous on phrasing: lower-cased, accent-stripped, matched against keyword families.
  */
+import { FRIENDS } from "@/content/friends";
 import { DEALS, DEAL_OF, GROUPS, legalCheck, type Agreement, type GroupId } from "./model";
+
+/** Canonical display name of the player (the council chair). */
+export const CHAIR = FRIENDS.maxim.name;
 
 export type Topic =
   | "private"
@@ -35,7 +39,7 @@ const PATTERNS: [Topic, RegExp][] = [
   ["discount", /\b(discount\w*|tickets?|price\w*|cheap\w*|student nights?|expensive|€4|4 euros?)\b/],
   ["film", /\b(films?|club|program\w*|movie\w*|cinema|curat\w*|screening\w*|fellini|classic\w*|genre\w*)\b/],
   ["pigeon", /\b(pigeon\w*|birds?|candida\w*)\b/],
-  ["origin", /\b(ukrain\w*|belgi\w*|kyiv|kiev|maxim|wrong tram|tram)\b/],
+  ["origin", /\b(ukrain\w*|belgi\w*|kyiv|kiev|maxim|maksym|wrong tram|tram)\b/],
   ["wants", /\b(want|wants|need|needs|demand\w*|goal\w*|wish\w*|expect\w*|position|stance|think|opinion|propos\w*)\b/],
   ["thanks", /\b(thanks|thank|dyakuyu|dankjewel|merci|cheers)\b/],
   ["greet", /\b(hi|hello|hey|privet|pryvit|dag|bonjour|good (morning|evening|afternoon)|salut|how are you)\b/],
@@ -46,7 +50,22 @@ const PATTERNS: [Topic, RegExp][] = [
  * what they could live with — as opposed to "what do you want?" (which only repeats the public position).
  */
 const PROBE =
-  /\b(why|how come|really|actually|honest(ly)?|truly|truth|deep down|secret|hidden|off the record|between us|underlying|underneath|real (reason|problem|issue|concern|need|worry|story)|(main|biggest|actual) (reason|problem|issue|concern|worry|fear)|bother\w*|worr\w*|afraid|fears?|concern\w*|matters?|important|keeps? you (up|awake)|what would (it take|make you|satisfy|help|change)|compromis\w*|middle ground|halfway|red ?lines?|bottom ?line|live with|settle|flexib\w*|budge|would you (accept|agree|be|settle|take|support|mind|prefer)|(be|is|are) (it |that |this )?(ok|okay|fine|enough|acceptable)|enough|instead|besides|else|other than|apart from|beyond|struggl\w*|problem|what if|how about|could we|can we|in exchange|trade.?off|help you|go wrong|in the way|hurts?|stops? you|is it (the|about|because)|is that (the|about|because))\b|\b(would|could|will|does|do|can) .{0,30}\b(work|suffice|do the trick|be acceptable)\b/;
+  /\b(why|how come|really|actually|honest(ly)?|truly|truth|deep down|secret|hidden|off the record|between us|underlying|underneath|real (reason|problem|issue|concern|need|worry|story)|(main|biggest|actual) (reason|problem|issue|concern|worry|fear)|bother\w*|worr\w*|afraid|fears?|concern\w*|matters?|important|keeps? you (up|awake)|what would (it take|make you|satisfy|help|change)|compromis\w*|middle ground|halfway|red ?lines?|bottom ?line|live with|settle|flexib\w*|budge|would you (accept|agree|be|settle|take|support|mind|prefer)|(be|is|are) (it |that |this )?(ok|okay|fine|enough|acceptable)|enough|instead|besides|else|other than|apart from|beyond|struggl\w*|problem|what if|how about|could we|can we|in exchange|trade.?off|help you|go wrong|in the way|hurts?|stops? you|is it (the|about|because)|is that (the|about|because)|explain|reasons?|what for|open to|would you consider|consider|happy with|make you happy|satisf\w*|need from (us|me|the council)|negotiat\w*|deal|win you over|get your (vote|support))\b|\b(would|could|will|does|do|can) .{0,30}\b(work|suffice|do the trick|be acceptable)\b/;
+
+/** Asking WHY (in this group's chat, "why?" means "why that demand?") — one honest why-question is enough. */
+const WHY = /\b(why|how come|what for|for what reason|what'?s the reason|the reason)\b/;
+
+/** A genuine "tell me more" after a clue. Meaningless text ("ok", "asdf") does NOT count. */
+const FOLLOWUP =
+  /\b(go on|tell me( more)?|what is it|what'?s (it|that)|what do you mean|meaning|such as|like what|explain|elaborate|say more|and\?|which|what else|what then|so what|what exactly|then what|what kind)\b/;
+
+/** Topic the clue points at, per group — a follow-up about it reveals. */
+const CLUE_TOPICS: Record<GroupId, Topic[]> = {
+  residents: ["hours", "noise"],
+  students: ["film", "discount", "hours"],
+  business: ["market"],
+  cinema: ["money", "roof"],
+};
 
 /** Asking straight at the hidden need is just as good as asking "why". */
 const INSIGHT: Record<GroupId, RegExp> = {
@@ -83,7 +102,7 @@ export function detectTopics(text: string): Topic[] {
   return PATTERNS.filter(([, re]) => re.test(t)).map(([k]) => k);
 }
 
-type Lines = Partial<Record<Topic, string>> & { fallback: string; reveal: string; clue: string };
+type Lines = Partial<Record<Topic, string>> & { fallback: string; reveal: string; clue: string; nudge: string };
 
 const LINES: Record<GroupId, Lines> = {
   residents: {
@@ -103,6 +122,7 @@ const LINES: Record<GroupId, Lines> = {
     thanks: "You're welcome. Here's a copy of the complaint. Double-sided.",
     greet: "Good evening. Halyna, residents' committee. I have prepared remarks. Forty-seven pages of them.",
     fallback: "That's not in my 47 pages. You know WHAT I want, Councillor. Ask me WHY.",
+    nudge: "*peers over her glasses* Is that a question, Councillor? Ask me about WHICH nights.",
   },
   students: {
     reveal:
@@ -122,6 +142,7 @@ const LINES: Record<GroupId, Lines> = {
     thanks: "Solidarity! ✊",
     greet: "Hey! Taras, student union. Is this being minuted? For the archive. And Instagram.",
     fallback: "Interesting, comrade. But you only asked about our slogans. Ask WHY we chant them.",
+    nudge: "Comrade, that's not a question, that's a vibe. Ask me about the films themselves.",
   },
   business: {
     reveal:
@@ -141,6 +162,7 @@ const LINES: Record<GroupId, Lines> = {
     thanks: "Take a croissant. Yesterday's. Still excellent.",
     greet: "Dag! Dirk, bakery and chamber of commerce. Be quick, the dough is rising.",
     fallback: "Hm. You heard our slogan. Ask me WHY a baker wants it.",
+    nudge: "*kneads dough, waiting* Hm? Ask me who walks into my shop after a film.",
   },
   cinema: {
     reveal:
@@ -159,6 +181,7 @@ const LINES: Record<GroupId, Lines> = {
     thanks: "Merci, darling. Now go and save my cinema.",
     greet: "Bonsoir. Olena, projectionist since 1979. Mind the bucket — the roof.",
     fallback: "*adjusts glasses* Everyone asks what I want, darling. Nobody asks why.",
+    nudge: "*raises an eyebrow* Darling, ask properly. Ask me how we get through the year.",
   },
 };
 
@@ -186,8 +209,14 @@ export function ask(group: GroupId, text: string, alreadyRevealed: boolean, prim
   const core = topics.find((x) => CORE_TOPICS[group].includes(x));
   const insight = INSIGHT[group].test(t);
   const smallTalkOnly = topics.length > 0 && topics.every((x) => x === "greet" || x === "thanks");
-  // after a clue, any genuine follow-up ("which nights?", "go on…", "what is it?") opens them up
-  const unlocks = insight || (probe && !!core) || (primed && t.length >= 2 && !smallTalkOnly);
+  const offTopic = topics.some((x) => !["greet", "thanks", "wants", "private"].includes(x) && !CORE_TOPICS[group].includes(x));
+  const why = WHY.test(t) && (!!core || !offTopic);
+  const words = t.split(/\s+/).filter((w) => /[a-z0-9\u0400-\u04ff]{2,}/.test(w)).length;
+  // after a clue, a genuine follow-up ("which nights?", "go on…", "what is it?", or anything about the clue's topic)
+  // opens them up — but meaningless filler ("ok", "asdf") does not.
+  const followUp =
+    primed && !smallTalkOnly && (probe || FOLLOWUP.test(t) || topics.some((x) => CLUE_TOPICS[group].includes(x)) || (words >= 3 && /\?/.test(t)));
+  const unlocks = insight || why || (probe && !!core) || followUp;
   if (unlocks) {
     if (alreadyRevealed) {
       const specific = core ? lines[core] : undefined;
@@ -196,6 +225,8 @@ export function ask(group: GroupId, text: string, alreadyRevealed: boolean, prim
     return { text: lines.reveal, reveals: group, topics };
   }
   if (probe && !alreadyRevealed) return { text: lines.clue, primes: true, topics };
+  if (primed && !alreadyRevealed && topics.length === 0)
+    return { text: lines.nudge, primes: true, topics };
   if (topics.length === 0) return { text: lines.fallback, topics };
   const order = topics.filter((x) => !["greet", "thanks", "wants", "private"].includes(x));
   const pick = order.find((x) => lines[x]) ?? topics.find((x) => lines[x]);
@@ -261,7 +292,7 @@ export function objectionFor(a: Agreement): { speaker: string; text: string; kin
 /** Flavour-only reaction to the one-line defence. Never affects the result. */
 export function reactTo(defense: string, kind: "lift" | "cost"): string {
   const t = normalize(defense);
-  if (!t) return "Maxim just stares at him. Bureaucrenko sits down, deeply unnerved. Silence: 1, Bureaucrenko: 0.";
+  if (!t) return `${CHAIR} just stares at him. Bureaucrenko sits down, deeply unnerved. Silence: 1, Bureaucrenko: 0.`;
   const strong =
     kind === "lift"
       ? /(law|legal|§|7|code|rule|right|access|wheelchair|everyone|every|mother|mum|stairs|balcony|equal|dignity|people|human)/

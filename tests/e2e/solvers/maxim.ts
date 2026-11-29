@@ -34,11 +34,13 @@ async function tapPlace(page: Page, from: string, to: string) {
 export async function solve(page: Page): Promise<void> {
   // 1. Talk: ask WHY behind each public position → hidden need → deal token.
   await askGroup(page, "residents", "Honestly, what is the real problem with the late nights?");
-  await askGroup(page, "students", "Why do you need three cheap nights?");
+  await askGroup(page, "students", "Why?");
   await askGroup(page, "business", "Does the market really need to be weekly?");
   // two-step: an open probe earns a clue, the follow-up reveals
   await page.getByTestId("talk-cinema").click();
-  await page.getByTestId("chat-input").fill("What keeps you up at night?");
+  // the suggestion chip only fills the input — the player still sends it
+  await page.getByTestId("talk-chip").filter({ hasText: "What keeps you up at night?" }).click();
+  await expect(page.getByTestId("chat-input")).toHaveValue("What keeps you up at night?");
   await page.getByTestId("chat-send").click();
   await expect(page.getByTestId("chat-log")).toContainText("get through the year");
   await askGroup(page, "cinema", "How do you get through the year?");
@@ -62,6 +64,7 @@ export async function solve(page: Page): Promise<void> {
   await page.getByTestId("news-ack").click();
   await expect(page.getByTestId("accepting-count")).toContainText("4/4");
   await expect(page.getByTestId("budget-total")).toContainText("€84k");
+  await expect(page.getByTestId("deal-next")).toHaveAttribute("data-ready", "yes");
 
   // 3. Vote: one-line defence, then the council votes.
   await page.getByTestId("table-motion").click();

@@ -7,7 +7,7 @@ import { FLOOR_WARNING, pauseReason } from "../autopause";
 const D0402 = DATES.indexOf("2025-04-02");
 const D0408 = DATES.indexOf("2025-04-08");
 const WIN: OrderInput[] = (["AAPL", "TSLA"] as const).map((symbol) => ({
-  placedDay: D0402, symbol, action: "open", side: "short", notional: 12000, leverage: 3,
+  placedDay: D0402, symbol, action: "open", side: "short", notional: 8000, leverage: 2,
 }));
 
 /** Replays the auto-play loop: which sessions does the tape stop on? */
@@ -45,11 +45,12 @@ describe("intraday animation is cosmetic and faithful to the real bar", () => {
 
 describe("auto-pause", () => {
   it("stops on every news day and on the goal for the reference run", () => {
-    expect(autoStops(WIN)).toEqual(["2025-03-04:news", "2025-04-02:news", "2025-04-03:news", "2025-04-04:news", "2025-04-07:won"]);
+    expect(autoStops(WIN)).toEqual(["2025-04-02:news", "2025-04-03:news", "2025-04-04:won"]);
   });
   it("a flat run sees all headlines and stops at the end of the tape", () => {
     const stops = autoStops([]);
-    expect(stops.filter((x) => x.endsWith("news"))).toHaveLength(EVENTS.length);
+    expect(stops.filter((x) => x.endsWith("news"))).toHaveLength(EVENTS.filter((e) => !e.quiet && e.date > DATES[START_DAY]).length);
+    expect(stops[0]).toBe("2025-04-02:news"); // the first stop is the key decision, ~8 s into the tape
     expect(stops.at(-1)).toBe(`${DATES[LAST_DAY]}:expired`);
   });
   it("warns once (risk alert / margin call), then stops on the bust", () => {

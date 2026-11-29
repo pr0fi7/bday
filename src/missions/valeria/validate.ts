@@ -1,22 +1,15 @@
 import type { MissionValidator } from "@/lib/game-engine/types";
 import { replayGame, score, type Shot } from "./tennis";
 import { bake, type IngredientId } from "./pie";
-import { MAX_LEN, MIN_LEN, MIN_WORDS, wordCount, classifyOffline, isClear, isValidClass, type RavenClass } from "./raven";
+import { MAX_LEN, MIN_LEN, MIN_WORDS, wordCount, classifyOffline, isClear, isValidClass, aiConsistent, type RavenClass } from "./raven";
 
 export interface ValeriaEvidence {
   v: 2;
-  /** the game Valeria won: game index (seeds the dragon) + full shot log per point */
+  /** the game Valeriia won: game index (seeds the dragon) + full shot log per point */
   tennis: { game: number; points: Shot[][] };
   pie: { layers: IngredientId[]; temp: number; minutes: number };
   raven: { message: string; via: "offline" | "ai"; cls: RavenClass };
 }
-
-const same = (a: RavenClass, b: RavenClass) =>
-  a.feeling === b.feeling &&
-  a.names_feeling === b.names_feeling &&
-  a.gives_reason === b.gives_reason &&
-  a.makes_request === b.makes_request &&
-  a.blames === b.blames;
 
 export const validate: MissionValidator = (evidence) => {
   const e = evidence as Partial<ValeriaEvidence> | null;
@@ -42,19 +35,20 @@ export const validate: MissionValidator = (evidence) => {
   if (!r || typeof r.message !== "string") return { ok: false, reason: "No raven was sent." };
   const msg = r.message.trim();
   if (msg.length < MIN_LEN || msg.length > MAX_LEN || wordCount(msg) < MIN_WORDS) return { ok: false, reason: "The raven's letter is too short (or a novel)." };
-  if (!isValidClass(r.cls)) return { ok: false, reason: "The raven's letter could not be read." };
-  if (r.via === "offline") {
-    if (!same(classifyOffline(msg), r.cls)) return { ok: false, reason: "The raven's reading does not match the letter." };
-  } else if (r.via !== "ai") return { ok: false, reason: "Unknown raven route." };
-  if (r.cls.names_feeling && !r.cls.feeling.trim()) return { ok: false, reason: "Which feeling, exactly?" };
-  if (!isClear(r.cls)) {
-    const miss = [
-      !r.cls.names_feeling && "a named feeling",
-      !r.cls.gives_reason && "the reason why",
-      !r.cls.makes_request && "what you'd like",
-      r.cls.blames && "no blame",
-    ].filter(Boolean);
-    return { ok: false, reason: `The dragon is still sulking. The message needs: ${miss.join(", ")}.` };
+  if (r.via !== "offline" && r.via !== "ai") return { ok: false, reason: "Unknown raven route." };
+  // Never trust the submitted classification: re-read the letter offline. An AI reading only counts when it is
+  // consistent with the text itself (clear, its feeling word really appears, no obvious blame) — see aiConsistent.
+  const off = classifyOffline(msg);
+  if (isClear(off)) return { ok: true };
+  if (r.via === "ai") {
+    if (!isValidClass(r.cls)) return { ok: false, reason: "The raven's letter could not be read." };
+    if (aiConsistent(msg, r.cls)) return { ok: true };
   }
-  return { ok: true };
+  const miss = [
+    !off.names_feeling && "a named feeling",
+    !off.gives_reason && "the reason why",
+    !off.makes_request && "what you'd like",
+    off.blames && "no blame",
+  ].filter(Boolean);
+  return { ok: false, reason: `The dragon is still sulking. The message needs: ${miss.join(", ") || "a clearer reading"}.` };
 };

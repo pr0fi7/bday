@@ -11,7 +11,6 @@ import {
   sectorAt,
   spinAngle,
   spinDuration,
-  steerOmega,
   type Records,
 } from "../chgk";
 import { SERIF, TERRACOTTA, TEAL, TYPE } from "./theme";
@@ -70,7 +69,6 @@ export function RoundTable({
   angle,
   disabled,
   isTest,
-  forceIndex,
   onSpinEnd,
 }: {
   records: Records;
@@ -79,8 +77,6 @@ export function RoundTable({
   angle: number;
   disabled: boolean;
   isTest: boolean;
-  /** steer this spin onto a sector (the guaranteed Чёрный ящик); the spin still looks natural */
-  forceIndex: number | null;
   onSpinEnd: (r: SpinResult) => void;
 }) {
   const [display, setDisplay] = useState(angle);
@@ -114,7 +110,7 @@ export function RoundTable({
     }
     // the arrow creeps on to the next playable sector, like on the real table
     const t0 = performance.now();
-    const dur = 350 + (target - rest) * 4;
+    const dur = 250 + (target - rest) * 2;
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / dur);
       const e = 1 - (1 - k) * (1 - k);
@@ -131,11 +127,10 @@ export function RoundTable({
   const launch = (flick: number, from = display) => {
     if (!canSpin) return;
     if (isTest) {
-      finish(forceIndex !== null ? angleToSector(from, forceIndex) : from);
+      finish(from);
       return;
     }
-    // a guaranteed sector: adjust the launch speed a little so the top coasts to rest on it
-    const omega = forceIndex !== null ? steerOmega(from, flick, forceIndex, (Math.random() - 0.5) * 36) : flick;
+    const omega = flick;
     setSpinning(true);
     const t0 = performance.now();
     const dur = spinDuration(omega);
@@ -192,7 +187,7 @@ export function RoundTable({
       <svg
         ref={svgRef}
         viewBox="0 0 300 300"
-        className="w-full max-w-[340px] h-auto select-none"
+        className="w-full max-w-[280px] sm:max-w-[320px] h-auto select-none"
         style={{ touchAction: "none", cursor: canSpin ? "grab" : "default" }}
         onPointerDown={onDown}
         onPointerMove={onMove}
@@ -232,21 +227,20 @@ export function RoundTable({
           return (
             <g key={s.id} data-testid={`sector-${s.id}`} data-state={done ? (rec?.viewers ? "viewers" : "experts") : onTable ? "open" : "empty"}>
               <rect
-                x={x - 22}
-                y={y - 16}
-                width="44"
-                height="32"
-                rx="4"
-                transform={`rotate(${i * SECTOR_DEG} ${x} ${y})`}
+                x={x - 42}
+                y={y - 21}
+                width="84"
+                height="42"
+                rx="5"
                 fill={done ? (rec?.viewers ? TERRACOTTA : TEAL) : onTable ? (s.kind === "box" ? "#0b0b0b" : "#f6eedb") : "transparent"}
                 stroke={pointed && !spinning ? "#fff" : onTable ? GOLD : "#ffffff55"}
                 strokeDasharray={onTable ? undefined : "3 3"}
                 strokeWidth={pointed && !spinning ? 2 : 1}
               />
-              <text x={x} y={y + 1} textAnchor="middle" fontSize="14" style={{ pointerEvents: "none" }}>
+              <text x={x} y={y + 2} textAnchor="middle" fontSize="16" style={{ pointerEvents: "none" }}>
                 {done ? (rec?.viewers ? "📺" : "🦉") : onTable ? s.icon : "🐾"}
               </text>
-              <text x={x} y={y + 12} textAnchor="middle" fontSize="8" fontFamily={TYPE} fill={done || !onTable || s.kind === "box" ? "#fff" : "#3b2a1a"} style={{ pointerEvents: "none" }}>
+              <text x={x} y={y + 16} textAnchor="middle" fontSize="11" fontFamily={TYPE} fill={done || !onTable || s.kind === "box" ? "#fff" : "#3b2a1a"} style={{ pointerEvents: "none" }}>
                 {s.label}
               </text>
             </g>
@@ -256,7 +250,7 @@ export function RoundTable({
         <g transform={`rotate(${display} ${C} ${C})`} data-testid="spinning-top">
           <path d={`M ${C} ${C - 86} L ${C + 7} ${C - 30} L ${C - 7} ${C - 30} Z`} fill="#f2f2f2" stroke="#999" strokeWidth=".8" />
           <circle cx={C} cy={C} r="30" fill="url(#liya-top)" stroke="#6b5016" strokeWidth="1.5" />
-          {[0, 60, 120, 180, 240, 300].map((d) => (
+          {[0, 120, 240].map((d) => (
             <line key={d} x1={C} y1={C} x2={C + 30 * Math.sin((d * Math.PI) / 180)} y2={C - 30 * Math.cos((d * Math.PI) / 180)} stroke="#6b501666" strokeWidth="1" />
           ))}
           <circle cx={C} cy={C} r="7" fill="#6b5016" />
@@ -266,7 +260,7 @@ export function RoundTable({
         type="button"
         disabled={!canSpin}
         onClick={() => launch(900 + Math.random() * 700)}
-        className="px-5 py-2.5 rounded-full font-bold text-white shadow-lg disabled:opacity-40"
+        className="px-5 py-3 min-h-[44px] rounded-full font-bold text-white shadow-lg disabled:opacity-40"
         style={{ background: FELT, border: `2px solid ${GOLD}`, fontFamily: SERIF }}
         data-testid="spin-top"
       >
@@ -286,18 +280,18 @@ export function ScoreBoard({ experts, viewers }: { experts: number; viewers: num
       data-viewers={viewers}
     >
       <div className="flex flex-col items-start leading-tight">
-        <span className="text-[10px] tracking-widest opacity-75">ЗНАТОКИ 🦉</span>
+        <span className="text-[11px] tracking-widest opacity-75">ЗНАТОКИ 🦉</span>
         <motion.span key={`e${experts}`} initial={{ scale: 1.6 }} animate={{ scale: 1 }} className="text-2xl font-black" style={{ color: GOLD }}>
           {experts}
         </motion.span>
       </div>
-      <div className="text-[10px] text-center opacity-70 leading-tight">
+      <div className="text-[11px] text-center opacity-70 leading-tight">
         game to {WIN_SCORE}
         <br />
         Що? Де? Коли?
       </div>
       <div className="flex flex-col items-end leading-tight">
-        <span className="text-[10px] tracking-widest opacity-75">📺 ТЕЛЕЗРИТЕЛИ</span>
+        <span className="text-[11px] tracking-widest opacity-75">📺 ТЕЛЕЗРИТЕЛИ</span>
         <motion.span key={`v${viewers}`} initial={{ scale: 1.6 }} animate={{ scale: 1 }} className="text-2xl font-black" style={{ color: "#ff9b85" }}>
           {viewers}
         </motion.span>

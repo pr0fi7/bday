@@ -3,8 +3,12 @@
 ## The day before
 - [ ] `npm install && npm run typecheck && npm test` — all green.
 - [ ] `npx playwright test tests/e2e/full-run.spec.ts` — full rehearsal reaches the finale.
-- [ ] Write Myroslav's appreciation message in `src/content/friends.ts` (currently a placeholder).
-- [ ] Replace Liya's placeholder memories/photos in `src/missions/liya/content.ts` (or keep the fictional demo set).
+- [ ] Names on screen are Olha, Dmytrii, Yaro (trader), Borys, Yaroslav (Taiwan), Liia, Valeriia, Myro, Maksym
+      (hub, `/play`, mission headers, finale cards). Yaro's and Yaroslav's missions/stories are not swapped.
+- [ ] Liia's mission shows the four real memories (Zolote Runo bike trip in Kurakhove ~2016, Ardennes with Benjamin the corgi
+      Oct 2024, Camino de Santiago summer 2025, Paris by car New Year 2025–2026), the dog is Benjamin, and no `[DEMO]` or
+      `[ORGANIZER` text is visible anywhere.
+- [ ] Finale: open Myro's appreciation card. It must show paragraph breaks, not one block of text.
 - [ ] Read every appreciation message once more in `src/content/friends.ts` and `src/content/finale.ts`.
 - [ ] `npm run build` succeeds.
 
@@ -13,8 +17,11 @@ Check `/admin` → "Media readiness": it HEAD-requests every slot.
 - [ ] `public/media/avatars/{9 ids}.png`
 - [ ] `public/media/memes/{9 ids}.mp4` (+ `-poster.png`)
 - [ ] `public/media/song/finale.mp3`
-- [ ] `public/media/song/finale.lrc` (else `FINALE.fallbackLyrics` is shown)
+- [ ] `public/media/song/finale.lrc` (else neutral captions from `FINALE.fallbackLyrics` are shown, not lyrics)
 - [ ] `public/media/finale/group.mp4`
+- [x] `public/media/missions/liya/` — ardennes-benjamin.jpg, camino-santiago.jpg, camino-coast.mp4 (+ poster), paris-street.jpg,
+      paris-night.jpg (already in the repo; no Kurakhove photo)
+- [ ] Watch `camino-coast.mp4` once: no recorded audio/video was changed during the name pass, so an old spelling in a clip would remain.
 - [ ] Videos are H.264 MP4 (plays everywhere), songs MP3. Keep each < 50 MB.
 - [ ] Test the sound through the TV once (browsers block autoplay with sound until the first click — click anywhere on the host screen at the start).
 
@@ -33,7 +40,7 @@ Check `/admin` → "Media readiness": it HEAD-requests every slot.
 | Phone can't reach the laptop | Use mobile hotspot from the laptop, or have the friend play on the laptop itself |
 | Sync badge "offline" | Keep playing; at the end read the completion code (e.g. `OLYA-…`) into host → Manual code entry |
 | A mission is stuck / too hard | Hints (💡, three levels). Still stuck: `/admin` → Force complete, or GM SKIP inside the mission |
-| Trader's market keeps crashing them | After 3 genuine failed runs the Risk Desk alternative unlocks automatically |
+| Yaro's market keeps crashing them | Goal is $11,000 from $10,000 (bust below $8,000); make sure Hard mode (+25%) is OFF. After 3 genuine failed runs the Risk Desk alternative unlocks automatically |
 | Someone refreshed | Progress is saved per mission in that browser |
 | Want to replay a mission | ↺ Restart in the mission header (fragments already earned are kept) |
 | Finale needs testing | `/admin` → "Simulate all 9 completed" + "Place recovered fragments" → `/finale` (YOUMATTER, then 5108) |

@@ -9,9 +9,12 @@ import { STORY } from "@/content/story";
 import { media } from "@/content/media";
 import { missionRegistry } from "@/missions/registry";
 import { useGame } from "@/lib/persistence/store";
-import { clearMissionState } from "@/lib/persistence/missionState";
 import { setPlacedFragments } from "@/lib/persistence/placement";
-import { pushSession, randomSessionCode } from "@/lib/session/client";
+import { randomSessionCode } from "@/lib/session/client";
+import { organizer } from "@/lib/session/sync";
+import { formatElapsed, statsRows, type StatsMap } from "@/lib/persistence/store";
+import { OrganizerControls } from "./OrganizerControls";
+import { Markdown } from "./Markdown";
 import { SyncBadge } from "@/components/ui/SyncBadge";
 import { useHydrated } from "@/lib/useHydrated";
 import { Pixel } from "@/components/pixel/Pixel";
@@ -105,14 +108,16 @@ function Dashboard() {
   }, []);
 
   const resetAll = async () => {
-    if (!confirm("RESET THE WHOLE GAME? All fragments and mission progress on this device (and the shared session) will be cleared.")) return;
-    s.resetAll();
-    setPlacedFragments([]);
-    if (s.sessionCode) await pushSession(s.sessionCode, { reset: true }).catch(() => {});
+    if (!confirm("RESET THE WHOLE GAME? All fragments and mission progress on this device (and on every device in the shared session) will be cleared.")) return;
+    await organizer.restartAll();
   };
   const uncomplete = async (id: FriendId) => {
-    s.uncomplete(id);
-    if (s.sessionCode) await pushSession(s.sessionCode, { uncomplete: id }).catch(() => {});
+    if (!confirm(`Undo ${FRIENDS[id].name}'s completion? (Their mission progress is kept.)`)) return;
+    await organizer.undoCompletion(id);
+  };
+  const restartMission = async (id: FriendId) => {
+    if (!confirm(`Restart ${FRIENDS[id].name}'s mission? Clears the completion and the progress on every device.`)) return;
+    await organizer.restartMission(id);
   };
 
   return (
@@ -152,7 +157,7 @@ function Dashboard() {
             <button className="btn btn-ghost w-full" onClick={() => setPlacedFragments(FRIEND_IDS.filter((id) => useGame.getState().completed[id]))} data-testid="admin-place-all">
               Place recovered fragments on host grid
             </button>
-            <button className="btn btn-ghost w-full" onClick={() => { s.setDecodedSolved(false); s.setVaultOpen(false); }}>
+            <button className="btn btn-ghost w-full" onClick={() => { if (confirm("Reset decrypt/vault progress (fragments stay)?")) void organizer.resetFinale(); }}>
               Reset finale progress only
             </button>
             <button className="btn btn-stamp w-full" onClick={resetAll} data-testid="admin-reset">
@@ -182,16 +187,16 @@ function Dashboard() {
                   <tr key={id} className="border-t border-[var(--line)] align-top">
                     <td className="p-2"><div className="flex items-center gap-2"><Pixel sprite={FRIEND_SPRITES[id].emblem} size={24} /><b className="font-display">{FRIENDS[id].name}</b></div><div className="text-xs text-muted">{FRIENDS[id].missionTitle}</div></td>
                     <td className="font-mono">{FRAGMENTS[id].fragment} @ R{FRAGMENTS[id].grid.row}C{FRAGMENTS[id].grid.col}</td>
-                    <td>{done ? <span className="text-verdigris">done{done.forced ? " (GM)" : ""}</span> : <span className="text-faint">open</span>} · hints {s.hintsUsed[id] ?? 0}/3</td>
+                    <td>{done ? <span className="text-verdigris">done{done.forced ? " (GM)" : ""} · {new Date(done.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span> : <span className="text-faint">open</span>} · hints {s.hintsUsed[id] ?? 0}/3</td>
                     <td className="font-mono text-xs">{makeProof(id)}</td>
                     <td className="text-right space-x-1 space-y-1 py-2">
                       <Link className="inline-block px-2 py-1 rounded-[2px] border border-[var(--line-strong)] text-xs font-mono" href={`/mission/${id}`} data-testid={`admin-open-${id}`}>Open</Link>
                       {done ? (
-                        <button className="px-2 py-1 rounded-[2px] border border-[var(--line-strong)] text-xs font-mono" onClick={() => uncomplete(id)}>Un-complete</button>
+                        <button className="px-2 py-1 rounded-[2px] border border-[var(--line-strong)] text-xs font-mono" onClick={() => uncomplete(id)} data-testid={`admin-undo-${id}`}>Un-complete</button>
                       ) : (
                         <button className="px-2 py-1 rounded-[2px] bg-verdigris text-ink text-xs font-mono font-semibold" onClick={() => s.completeMission(id, true)} data-testid={`admin-force-${id}`}>Force complete</button>
                       )}
-                      <button className="px-2 py-1 rounded-[2px] border border-[var(--line-strong)] text-xs font-mono" onClick={() => { clearMissionState(id); alert("Mission progress cleared."); }}>Restart state</button>
+                      <button className="px-2 py-1 rounded-[2px] border border-stamp/60 text-stamp text-xs font-mono" onClick={() => restartMission(id)} data-testid={`admin-restart-${id}`}>Restart mission</button>
                       <button className="px-2 py-1 rounded-[2px] border border-[var(--line-strong)] text-xs font-mono" onClick={() => setOpenHints(openHints === id ? null : id)}>Hints</button>
                     </td>
                   </tr>
@@ -205,6 +210,15 @@ function Dashboard() {
             </ol>
           )}
         </section>
+
+        <section className="classified-card p-4 mt-6">
+          <h2 className="font-display text-xl font-semibold mb-3">Organizer controls</h2>
+          <OrganizerControls showMissions={false} />
+        </section>
+
+        <StatsTable stats={(s as { stats?: StatsMap }).stats} />
+
+        <Solutions />
 
         <section className="classified-card p-4 mt-6">
           <div className="flex items-center justify-between">
@@ -239,5 +253,76 @@ function Dashboard() {
         </section>
       </div>
     </main>
+  );
+}
+
+/** Read-only play statistics recorded by the mission shell on THIS device (local only, not synced). */
+function StatsTable({ stats }: { stats?: StatsMap }) {
+  const rows = statsRows(stats && typeof stats === "object" ? stats : {});
+  const t = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—");
+  return (
+    <section className="classified-card p-4 mt-6 overflow-x-auto" data-testid="admin-stats">
+      <h2 className="font-display text-xl font-semibold">Play statistics <span className="text-xs text-muted font-sans font-normal">(this device only · read-only)</span></h2>
+      <table className="w-full text-sm mt-2">
+        <thead className="text-left text-muted text-[11px] tracking-wider uppercase">
+          <tr>
+            <th className="p-2">Mission</th><th>Started</th><th>Completed</th><th>Time</th><th>Hints</th><th>Attempts</th><th>Failures</th><th>Guided</th><th>Restarts</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className="border-t border-[var(--line)]">
+              <td className="p-2 font-display">{FRIENDS[r.id].name}</td>
+              <td>{t(r.startedAt)}</td>
+              <td>{t(r.completedAt)}</td>
+              <td className="tabular-nums">{formatElapsed(r.elapsedMs)}</td>
+              <td>{r.hintsUsed ?? 0}</td>
+              <td>{r.attempts ?? 0}</td>
+              <td>{r.failures ?? 0}</td>
+              <td>{r.guided ? "yes" : "—"}</td>
+              <td>{r.restarts ?? 0}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** Exact walkthrough per mission (src/missions/<id>/SOLUTION.md, served PIN-protected by /admin/solutions). */
+function Solutions() {
+  const [docs, setDocs] = useState<Record<string, string> | null>(null);
+  const [open, setOpen] = useState<FriendId | null>(null);
+  const [err, setErr] = useState("");
+  const load = async (id: FriendId) => {
+    if (open === id) return setOpen(null);
+    setOpen(id);
+    if (docs) return;
+    try {
+      const r = await fetch("/admin/solutions", { headers: { "x-organizer-pin": STORY.organizerPin }, cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      setDocs(((await r.json()) as { solutions: Record<string, string> }).solutions);
+    } catch {
+      setErr("Could not load the solutions (server unreachable?). They are in src/missions/<id>/SOLUTION.md.");
+    }
+  };
+  return (
+    <section className="classified-card p-4 mt-6" data-testid="admin-solutions">
+      <h2 className="font-display text-xl font-semibold">Exact solutions</h2>
+      <p className="text-xs text-muted">Organizer eyes only. Tap a mission.</p>
+      <div className="flex flex-wrap gap-2 mt-2">
+        {FRIEND_IDS.map((id) => (
+          <button key={id} className={`px-3 py-2 rounded-[2px] border text-xs font-mono ${open === id ? "border-brass text-brass" : "border-[var(--line-strong)]"}`} onClick={() => load(id)} data-testid={`admin-solution-${id}`}>
+            {FRIENDS[id].name}
+          </button>
+        ))}
+      </div>
+      {err && <p className="text-stamp text-xs mt-2">{err}</p>}
+      {open && docs && (
+        <div className="mt-3 border-t border-[var(--line)] pt-3" data-testid="admin-solution-body">
+          {docs[open] ? <Markdown source={docs[open]} /> : <p className="text-muted text-sm">No SOLUTION.md for this mission.</p>}
+        </div>
+      )}
+    </section>
   );
 }

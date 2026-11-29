@@ -8,6 +8,9 @@ import {
   UPDATE_MIN,
   checkPlan,
   decide,
+  departFromJunction,
+  legAscent,
+  minutesBetween,
   dinMinutes,
   fmtTime,
   parseNum,
@@ -42,7 +45,7 @@ const ORDER: Stage[] = ["briefing", "plan", "approved", "tour", "decide", "resul
 const EMPTY_DECISION: Decision = { turnaround: "", next: "", pauses: {} };
 const LANG_KEY = "wmm:dmitrii:lang";
 /** virtual minutes per real second during the tour animation */
-const SPEED = 14;
+const SPEED = 24;
 
 const paper = {
   background: "repeating-linear-gradient(180deg, transparent 0 27px, rgba(46,110,90,0.18) 27px 28px), #f1e6b8",
@@ -123,7 +126,9 @@ export default function Mission() {
     () =>
       route.slice(1).map((to, i) => {
         const seg = segmentBetween(route[i], to);
-        return { km: seg ? fmtKm(t, seg.km, 1) : "", minutes: legInputs[legKey(route[i], to)]?.minutes ?? "" };
+        // descents count 0 → the leg time is distance only; the Kurvimeter fills it in (fewer typed numbers)
+        const auto = seg && legAscent(route[i], to) === 0 ? String(Math.round(minutesBetween(route[i], to)!)) : null;
+        return { km: seg ? fmtKm(t, seg.km, 1) : "", minutes: auto ?? legInputs[legKey(route[i], to)]?.minutes ?? "", auto: auto !== null };
       }),
     [route, legInputs, t],
   );
@@ -132,7 +137,7 @@ export default function Mission() {
     for (const w of route.slice(1, -1)) if (pauses[w]) p[w] = pauses[w];
     return p;
   }, [route, pauses]);
-  const planEvidence = useMemo(() => ({ route, legs: legsList, pauses: planPauses }), [route, legsList, planPauses]);
+  const planEvidence = useMemo(() => ({ route, legs: legsList.map(({ km, minutes }) => ({ km, minutes })), pauses: planPauses }), [route, legsList, planPauses]);
   const plan = useMemo(() => (planLocked ? checkPlan(planEvidence) : null), [planLocked, planEvidence]);
   const planStops = plan?.ok ? plan.stops : null;
   const sit = useMemo(() => (plan?.ok ? situation(plan.route, plan.pauses) : null), [plan]);
@@ -216,7 +221,11 @@ export default function Mission() {
       setInfo(null);
       return;
     }
-    const w = tp.waypoint;
+    tapWaypoint(tp.waypoint);
+  };
+
+  /** Same action for a tap on the map or on a "next point" button in the notebook. */
+  const tapWaypoint = (w: WaypointId) => {
     setInfo(w);
     if (stage === "decide") {
       if (w !== EVENT_POINT && segmentBetween(EVENT_POINT, w)) setNext(w);
@@ -361,18 +370,18 @@ export default function Mission() {
           cursor={tool === "measure" ? "crosshair" : "pointer"}
           t={t}
         />
-        <div className="absolute left-2 right-24 top-2 flex flex-wrap gap-1 pointer-events-none">
+        <div className="absolute left-2 right-40 top-2 flex flex-wrap gap-1 pointer-events-none">
           <div className="pointer-events-auto flex rounded-lg overflow-hidden shadow border border-[#1f2a24]">
             <button
               data-testid="dm-tool-route"
-              className={`px-3 py-1.5 text-xs font-bold font-mono ${tool === "route" ? "bg-[#e8641b] text-white" : "bg-[#fffdf5] text-[#1f2a24]"}`}
+              className={`px-2.5 min-h-11 text-xs font-bold font-mono ${tool === "route" ? "bg-[#e8641b] text-white" : "bg-[#fffdf5] text-[#1f2a24]"}`}
               onClick={() => setTool("route")}
             >
               {t.toolRoute}
             </button>
             <button
               data-testid="dm-tool-measure"
-              className={`px-3 py-1.5 text-xs font-bold font-mono ${tool === "measure" ? "bg-[#1565c0] text-white" : "bg-[#fffdf5] text-[#1f2a24]"}`}
+              className={`px-2.5 min-h-11 text-xs font-bold font-mono ${tool === "measure" ? "bg-[#1565c0] text-white" : "bg-[#fffdf5] text-[#1f2a24]"}`}
               onClick={() => {
                 setTool("measure");
                 setMapMsg({ tone: "info", text: t.measureHelp });
@@ -422,10 +431,21 @@ export default function Mission() {
 
       {/* ------------------------------------------------ FIELD NOTEBOOK */}
       <aside className="md:w-[440px] md:overflow-y-auto text-[#24261f]" style={paper}>
-        <div className="sticky top-0 z-10 bg-[#2e4a3c] text-[#f1e6b8] px-3 pt-2 shadow">
-          <div className="flex items-center justify-between font-mono text-[10px] tracking-[0.2em]">
-            <span>{t.fileTitle}</span>
-            <span>{t.stage(stepNo)}</span>
+        <div className="sticky top-[57px] md:top-0 z-10 bg-[#2e4a3c] text-[#f1e6b8] px-3 pt-2 shadow">
+          <div className="flex items-center justify-between gap-2 font-mono text-[10px] tracking-[0.2em]">
+            <span className="truncate">{t.fileTitle}</span>
+            <span className="flex items-center gap-2 shrink-0">
+              <span>{t.stage(stepNo)}</span>
+              <button
+                onClick={flipLang}
+                title={t.langBtnTitle}
+                aria-label={t.langBtnTitle}
+                data-testid="dm-lang-toggle"
+                className="min-w-11 min-h-8 rounded-full border border-[#f1e6b8]/60 px-2 py-1 tracking-normal font-black text-[11px] bg-white/10"
+              >
+                {lang === "de" ? "EN" : "DE"} ⇄
+              </button>
+            </span>
           </div>
           <div className="flex gap-1 mt-1.5 overflow-x-auto">
             {tabs
@@ -443,6 +463,10 @@ export default function Mission() {
           </div>
         </div>
 
+        <div className="px-3 py-2 bg-[#fff4d0] border-b-2 border-[#e8641b] text-[13px] leading-snug font-bold" data-testid="dm-objective">
+          <span className="font-mono text-[10px] tracking-widest text-[#c81e3a] mr-1.5">🎯 {t.objLabel}</span>
+          {stage === "result" ? (playing ? t.objective.tour : outcome?.ok ? t.objective.resultOk : t.objective.resultBad) : t.objective[stage]}
+        </div>
         <div className="p-4 pb-16 space-y-4">
           {tab === "brief" && (
             <Briefing
@@ -450,6 +474,8 @@ export default function Mission() {
               done={stage !== "briefing"}
               onLegend={tripleTap}
               onAccept={() => {
+                // phones: bring the map back on screen (the button sits far down the notebook)
+                window.scrollTo({ top: 0, behavior: api.isTest ? "auto" : "smooth" });
                 setStage("plan");
                 setTab("plan");
                 setTool("route");
@@ -471,6 +497,27 @@ export default function Mission() {
                   </span>
                 ))}
               </div>
+              {!planLocked && route[route.length - 1] !== "F" && (
+                <div className="flex flex-wrap items-center gap-1.5" data-testid="dm-next-points">
+                  <span className="text-xs font-bold">{route.length ? t.nextPoints : t.startPoint}</span>
+                  {(route.length
+                    ? SEGMENTS.filter((sg) => sg.a === route[route.length - 1] || sg.b === route[route.length - 1])
+                        .map((sg) => (sg.a === route[route.length - 1] ? sg.b : sg.a))
+                        .filter((w) => !route.includes(w))
+                    : (["A"] as WaypointId[])
+                  ).map((w) => (
+                    <button
+                      key={w}
+                      onClick={() => tapWaypoint(w)}
+                      data-testid={`dm-pick-${w}`}
+                      className="min-h-11 rounded-lg border-2 border-[#2e4a3c] bg-white/60 px-2.5 py-1 text-xs font-bold text-left leading-tight"
+                    >
+                      <span className="font-mono text-base font-black mr-1">{w}</span>
+                      {t.names[w]}
+                    </button>
+                  ))}
+                </div>
+              )}
               {info && <WaypointCard id={info} t={t} />}
 
               {/* route card */}
@@ -489,12 +536,20 @@ export default function Mission() {
                         <div className="flex items-center gap-2">
                           <div className="font-mono text-xs font-bold flex-1 leading-tight">
                             {from} <span className="font-normal">{WAYPOINTS[from].h}</span> → {to} <span className="font-normal">{WAYPOINTS[to].h}</span>
+                            <span className="block font-normal text-[11px] text-[#5b4a3a]">{legsList[i]?.auto ? t.autoLeg : t.ascentShort(legAscent(from, to))}</span>
                           </div>
                           <div className="shrink-0 w-14 font-mono" title={t.kmAuto} data-testid={`dm-leg-${i}-km`} data-value={legsList[i]?.km ?? ""}>
                             <span className="block text-[9px] uppercase tracking-wide font-bold leading-tight mb-0.5 whitespace-nowrap">{t.colKm} 📏</span>
                             <span className="block py-1 text-sm font-bold text-[#1565c0]">{legsList[i]?.km}</span>
                           </div>
-                          <Field label={t.colMin} value={legsList[i]?.minutes ?? ""} onChange={(v) => setLeg(i, "minutes", v)} testid={`dm-leg-${i}-minutes`} inputMode="numeric" state={c?.minutes} disabled={planLocked} w="w-20" />
+                          {legsList[i]?.auto ? (
+                            <div className="shrink-0 w-20 font-mono" title={t.autoLeg} data-testid={`dm-leg-${i}-minutes-auto`}>
+                              <span className="block text-[9px] uppercase tracking-wide font-bold leading-tight mb-0.5 whitespace-nowrap">{t.colMin}</span>
+                              <span className="block py-1 text-sm font-bold text-[#1565c0]">{legsList[i].minutes} ✓</span>
+                            </div>
+                          ) : (
+                            <Field label={t.colMin} value={legsList[i]?.minutes ?? ""} onChange={(v) => setLeg(i, "minutes", v)} testid={`dm-leg-${i}-minutes`} inputMode="numeric" state={c?.minutes} disabled={planLocked} w="w-20" />
+                          )}
                           <div className="w-12 text-right font-mono text-sm font-bold" data-testid={`dm-leg-${i}-arrival`}>
                             {preview[i] != null ? fmtTime(preview[i]!) : "—"}
                           </div>
@@ -648,6 +703,10 @@ function DecisionPanel({
   ];
   const tu = parseTime(decision.turnaround);
   const step = (d: number) => setDecision({ ...decision, turnaround: fmtTime((tu ?? sit.storm) + d) });
+  const dep = departFromJunction(sit, decision.pauses);
+  const depExtra = sit.strike ? t.checkStrikeExtra : dep > sit.time ? t.checkPauseExtra(dep - sit.time) : "";
+  // the comparison uses the PLAYER's turnaround, so the col/forest choice follows from their own maths
+  const jochOk = tu !== null && dep <= tu;
   const facts: [string, string][] = [
     [fmtTime(sit.time), t.factNow],
     [fmtTime(sit.storm), t.factStorm],
@@ -674,13 +733,19 @@ function DecisionPanel({
             </div>
           ))}
         </div>
-        <div className="text-sm font-bold">{t.turnLabel}</div>
-        <div className="flex items-center gap-2">
+        <div className="text-sm font-bold">
+          <span className="font-mono text-[#c81e3a] mr-1">{t.stepTurn}</span>
+          {t.turnLabel}
+        </div>
+        <div className="flex items-center gap-1.5">
           <button className="w-11 h-11 rounded bg-[#2e4a3c] text-white font-black text-sm" onClick={() => step(-5)} data-testid="dm-turn-minus">
             −5
           </button>
+          <button className="w-11 h-11 rounded bg-[#2e4a3c]/80 text-white font-black text-sm" onClick={() => step(-1)} data-testid="dm-turn-minus1">
+            −1
+          </button>
           <input
-            className="w-24 text-center rounded border-2 border-[#24261f]/40 bg-white/80 px-1.5 py-1.5 font-mono text-xl font-black outline-none focus:border-[#e8641b]"
+            className="w-[5.5rem] text-center rounded border-2 border-[#24261f]/40 bg-white/80 px-1 py-1.5 font-mono text-xl font-black outline-none focus:border-[#e8641b]"
             value={decision.turnaround}
             placeholder="hh:mm"
             inputMode="numeric"
@@ -688,23 +753,33 @@ function DecisionPanel({
             data-testid="dm-turnaround"
             autoComplete="off"
           />
+          <button className="w-11 h-11 rounded bg-[#2e4a3c]/80 text-white font-black text-sm" onClick={() => step(1)} data-testid="dm-turn-plus1">
+            +1
+          </button>
           <button className="w-11 h-11 rounded bg-[#2e4a3c] text-white font-black text-sm" onClick={() => step(5)} data-testid="dm-turn-plus">
             +5
           </button>
         </div>
         <p className="text-[11px] italic">{t.turnHelp}</p>
+        <div className={`rounded px-2 py-1.5 text-xs font-bold ${tu === null ? "bg-white/60" : jochOk ? "bg-[#fbe9c8]" : "bg-[#dff0e4]"}`} data-testid="dm-turn-check" data-joch={tu === null ? "" : jochOk ? "ok" : "late"}>
+          <div className="font-mono text-[10px] tracking-widest">{t.checkTitle}</div>
+          <div>{t.checkDepart(fmtTime(dep), depExtra)}</div>
+          <div>{tu === null ? t.checkNeedTurn : jochOk ? t.checkJochOk(fmtTime(tu)) : t.checkJochLate(fmtTime(tu))}</div>
+        </div>
       </div>
 
       {/* signpost */}
       <div className="rounded-lg bg-[#5b3a1e] p-2 shadow-inner">
-        <div className="text-center font-mono text-[10px] tracking-[0.3em] text-[#f1e6b8] font-black mb-1">{t.signpost} · B {WAYPOINTS.B.h} m</div>
+        <div className="text-center font-mono text-[10px] tracking-[0.3em] text-[#f1e6b8] font-black mb-1">
+          {t.stepDir} · {t.signpost} · B {WAYPOINTS.B.h} m
+        </div>
         <div className="grid grid-cols-2 gap-1.5">
           {opts.map((o) => (
             <button
               key={o.id}
               onClick={() => setNext(o.id)}
               data-testid={`dm-next-${o.id}`}
-              className={`relative text-left rounded-sm px-2 py-1.5 font-bold text-sm border-2 ${o.tone} ${decision.next === o.id ? "border-[#e8641b] ring-2 ring-[#e8641b]" : "border-[#3a2612]"}`}
+              className={`relative text-left rounded-sm px-2 py-1.5 min-h-12 font-bold text-sm border-2 ${o.tone} ${decision.next === o.id ? "border-[#e8641b] ring-2 ring-[#e8641b]" : "border-[#3a2612]"}`}
               style={{ clipPath: o.dir.includes("↙") || o.dir === "↑" ? undefined : "polygon(0 0, 92% 0, 100% 50%, 92% 100%, 0 100%)" }}
             >
               {o.dir} {o.label}
@@ -716,6 +791,7 @@ function DecisionPanel({
         </div>
       </div>
 
+      {decision.next === "H" && <p className="text-xs" data-testid="dm-cheese">{t.cheeseStop(decision.pauses.H ?? 10)}</p>}
       <Btn onClick={onGo} disabled={!decision.next} testid="dm-go">
         {decision.next ? t.go : t.pickNext}
       </Btn>
@@ -997,10 +1073,10 @@ function Legend({ t, onTitle }: { t: Dict; onTitle: () => void }) {
     </li>
   );
   return (
-    <div className="rounded border border-[#24261f]/30 bg-white/40 p-2">
-      <div className="font-mono text-[10px] tracking-widest font-black select-none cursor-default" onClick={onTitle} data-testid="dm-legend-title">
-        {t.legend}
-      </div>
+    <details className="rounded border border-[#24261f]/30 bg-white/40 p-2">
+      <summary className="font-mono text-[10px] tracking-widest font-black select-none cursor-pointer min-h-6" onClick={onTitle} data-testid="dm-legend-title">
+        {t.legend} ▾
+      </summary>
       <ul className="text-xs mt-1 grid grid-cols-1 sm:grid-cols-2 gap-1">
         {row(<line x1="2" y1="7" x2="32" y2="7" stroke="#c0392b" strokeWidth="2.4" />, t.lg.open)}
         {row(<line x1="2" y1="7" x2="32" y2="7" stroke="#1d1d1d" strokeWidth="2.4" strokeDasharray="7 5" />, t.lg.tech)}
@@ -1012,6 +1088,6 @@ function Legend({ t, onTitle }: { t: Dict; onTitle: () => void }) {
         {row(<path d="M12 6l5-4 5 4v6h-10z" fill="#c0392b" />, t.lg.hut)}
         {row(<path d="M17 2L22 12H12Z" fill="#3a2a1d" />, t.lg.peak)}
       </ul>
-    </div>
+    </details>
   );
 }

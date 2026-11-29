@@ -20,6 +20,9 @@ interface Props {
   onSeek: (t: number) => void;
   onReorder: (from: number, to: number) => void;
   onTrim: (uid: string, edge: "in" | "out", value: number) => void;
+  /** a bin clip is armed for tap-to-place: show insertion slots */
+  armed?: string | null;
+  onSlot?: (index: number) => void;
 }
 
 type Drag =
@@ -28,10 +31,10 @@ type Drag =
   | { kind: "scrub" }
   | null;
 
-const PAD = 8;
+const PAD = 28;
 
 export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
-  { items, transitions, selection, playhead, dropHint, onSelect, onSeek, onReorder, onTrim },
+  { items, transitions, selection, playhead, dropHint, onSelect, onSeek, onReorder, onTrim, armed, onSlot },
   ref,
 ) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -125,7 +128,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
         </div>
         {/* V1 track */}
         <div className="flex">
-          <div ref={trackRef} className="relative h-[68px] w-full" style={{ background: "repeating-linear-gradient(90deg,#1a1c22 0 2px,transparent 2px 40px)" }}>
+          <div ref={trackRef} className="relative h-[84px] w-full" style={{ background: "repeating-linear-gradient(90deg,#1a1c22 0 2px,transparent 2px 40px)" }}>
             <span className="absolute left-1 top-1 font-mono text-[9px] text-white/25">V1</span>
             {items.length === 0 && (
               <div className="absolute inset-2 rounded border border-dashed border-white/15 flex items-center justify-center text-[11px] font-mono text-white/35 text-center px-2">
@@ -141,7 +144,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
               return (
                 <div
                   key={it.uid}
-                  className={`absolute top-3 h-[50px] rounded-[3px] overflow-hidden touch-none ${sel ? "ring-2 ring-white z-10" : ""} ${moving ? "opacity-70 z-20 shadow-2xl" : ""}`}
+                  className={`absolute top-3 h-[60px] rounded-[3px] touch-none ${sel ? "ring-2 ring-white z-10" : "overflow-hidden"} ${moving ? "opacity-70 z-20 shadow-2xl" : ""}`}
                   style={{
                     left,
                     width: w,
@@ -160,10 +163,12 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
                   <div className="px-2 font-mono text-[9px] text-black/60 truncate">
                     {it.in.toFixed(1)}→{it.out.toFixed(1)} · {itemLen(it).toFixed(1)}s
                   </div>
-                  {(["in", "out"] as const).map((edge) => (
+                  {!sel && <div className="absolute inset-y-0 left-0 right-0 border-x-2 border-yellow-300/40 pointer-events-none" />}
+                  {/* big touch handles on the selected clip, sitting just outside its edges */}
+                  {sel && (["in", "out"] as const).map((edge) => (
                     <div
                       key={edge}
-                      className={`absolute top-0 bottom-0 w-3 ${edge === "in" ? "left-0 border-l-4" : "right-0 border-r-4"} border-yellow-300/90 bg-black/20 cursor-ew-resize touch-none`}
+                      className={`absolute -top-1 -bottom-1 w-6 ${edge === "in" ? "-left-6 rounded-l-md" : "-right-6 rounded-r-md"} bg-yellow-300 text-black text-[10px] font-black flex items-center justify-center cursor-ew-resize touch-none shadow-lg`}
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         wrapRef.current?.setPointerCapture(e.pointerId);
@@ -171,7 +176,9 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
                         setDrag({ kind: "trim", uid: it.uid, edge, startX: e.clientX, startVal: edge === "in" ? it.in : it.out });
                       }}
                       data-testid={`tl-trim-${edge}-${i}`}
-                    />
+                    >
+                      {edge === "in" ? "[" : "]"}
+                    </div>
                   ))}
                 </div>
               );
@@ -195,6 +202,20 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
                 </button>
               );
             })}
+            {armed &&
+              Array.from({ length: items.length + 1 }).map((_, i) => (
+                <button
+                  key={`slot${i}`}
+                  className="absolute z-50 top-1 -translate-x-1/2 w-9 h-[76px] rounded-md border-2 border-dashed border-yellow-300 bg-yellow-300/25 text-yellow-200 text-lg font-black animate-pulse"
+                  style={{ left: Math.max(PAD + 18, PAD + startOf(items, i) * pps) }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onSlot?.(i)}
+                  title="Place the clip here"
+                  data-testid={`tl-slot-${i}`}
+                >
+                  ⤓
+                </button>
+              ))}
             {dropHint !== null && (
               <div className="absolute top-1 bottom-1 w-1 bg-yellow-300 z-40" style={{ left: PAD + startOf(items, dropHint) * pps - 2 }} />
             )}

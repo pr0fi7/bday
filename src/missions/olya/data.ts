@@ -218,6 +218,7 @@ export const NEGOTIATION: { who: string; text: string; side: "them" | "us" }[] =
   { who: "🙇 ExcuseFlow", text: "€2M pre. Sorry this message is 3 h late.", side: "them" },
   { who: "🚚 RouteSage", text: "€1.2M pre. Negotiable — we're reasonable people.", side: "them" },
   { who: "Our partner", text: "*stares silently at each founder for 11 minutes*", side: "us" },
+  { who: "All founders", text: "…OK, OK. €900k pre-money is our absolute floor. Not one euro less.", side: "them" },
 ];
 
 // ───────── formatting ─────────

@@ -307,6 +307,12 @@ export interface Decision {
   pauses: Pauses;
 }
 
+/** Earliest departure from the junction: arrival + planned break at B (or the chocolate strike). */
+export function departFromJunction(sit: EventSituation, decisionPauses: Pauses = {}): number {
+  const b = decisionPauses.B ?? 0;
+  return sit.time + (sit.strike ? Math.max(b, SNACK_STRIKE_MIN) : b);
+}
+
 export type OutcomeKind = "ok" | "lightning" | "closed" | "back" | "late" | "turn" | "invalid";
 
 export interface Outcome {
@@ -366,16 +372,24 @@ export function decide(route: WaypointId[], pauses: Pauses, raw: unknown): Outco
 
   if (segmentBetween("B", path[1])?.status === "closed") return bad("closed", { code: "closed", p: { leg: `B–${path[1]}` } }, path, stops, sit.time);
   if (path[path.length - 1] !== "F") return bad("back", { code: "back" }, path, stops, end);
+  const tu = parseTime(d.turnaround);
   const exposed = stops.find((s) => isExposed(s.id));
-  if (exposed && exposed.depart > exposedDeadline(sit.storm))
+  if (exposed && exposed.depart > exposedDeadline(sit.storm)) {
+    // Explain the failure with the player's OWN turnaround: either it had already passed when they
+    // left B (their maths was right, the choice was not), or their turnaround was miscalculated.
+    const dep = stops[0].depart;
+    const why = tu === null ? "none" : judgeTurnaround(tu, sit) !== "ok" ? "wrong" : "passed";
     return bad(
       "lightning",
-      { code: "lightning", p: { t: fmtTime(exposed.arrive), storm: fmtTime(sit.storm), hut: HUT_STATUS[exposed.id] ?? "open" } },
+      {
+        code: "lightning",
+        p: { t: fmtTime(exposed.arrive), storm: fmtTime(sit.storm), hut: HUT_STATUS[exposed.id] ?? "open", dep: fmtTime(dep), turn: tu === null ? "" : fmtTime(tu), why },
+      },
       path,
       stops,
       exposed.arrive,
     );
-  const tu = parseTime(d.turnaround);
+  }
   if (tu === null) return bad("turn", { code: "turnMissing" }, path, stops, end);
   const turn = judgeTurnaround(tu, sit);
   if (turn !== "ok") return bad("turn", { code: "turnWrong", p: { dir: turn } }, path, stops, end);

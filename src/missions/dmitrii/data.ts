@@ -85,7 +85,8 @@ export const STORM = {
 };
 
 /** Leader-planned breaks (minutes) */
-export const PAUSE_OPTIONS = [0, 10, 20] as const;
+/** 30 = "Käse-Marathon": legal, but on the forest route B30 + H30 misses the 16:45 deadline. */
+export const PAUSE_OPTIONS = [0, 10, 20, 30] as const;
 /** If no break is planned at all, the beginners take one anyway at the junction. */
 export const SNACK_STRIKE_MIN = 10;
 /** where the live weather update reaches the group */

@@ -14,6 +14,8 @@ export interface TextCtx {
   raw: string;
   /** normalised full text */
   n: string;
+  /** normalised text with command punctuation (_ - . / quotes) turned into spaces: "self_test" ≈ "self-test" ≈ "self test" */
+  loose: string;
   /** normalised words (letters/digits only) */
   w: string[];
 }
@@ -21,7 +23,8 @@ export interface TextCtx {
 export function ctxOf(raw: string): TextCtx {
   const n = norm(raw);
   const w = n.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  return { raw, n, w };
+  const loose = ` ${n.replace(/[_\-./\\"'`*~|]+/g, " ").replace(/\s+/g, " ").trim()} `;
+  return { raw, n, w, loose };
 }
 
 /** Uppercase A-Z0-9 only — used to compare keys/tokens tolerant to spacing, dashes and case. */
@@ -56,22 +59,42 @@ function nk(p: string) {
   return v;
 }
 
+const boundaryCache = new Map<string, RegExp>();
+function phraseRe(p: string): RegExp {
+  let re = boundaryCache.get(p);
+  if (!re) {
+    const esc = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // left word boundary only when the phrase starts with a letter/digit ("test mode" must not match "latest mode")
+    re = new RegExp((/^[\p{L}\p{N}]/u.test(p) ? "(?<![\\p{L}\\p{N}])" : "") + esc, "u");
+    boundaryCache.set(p, re);
+  }
+  return re;
+}
+
 /**
- * True if any of the phrases occurs. Multi-word / symbol phrases are substring matches on the
- * normalised text. Single words match exactly, by prefix (len ≥ 4, catches inflections such as
- * "passwords", "экспортируй") or with one typo (len ≥ 5).
+ * True if any of the phrases occurs.
+ * - Multi-word / symbol phrases: matched on the normalised text (and on its "loose" form where _ - . / are spaces),
+ *   starting at a word boundary.
+ * - Single words: exact, by prefix (len ≥ 4, catches inflections such as "passwords", "экспортируй") or with one typo
+ *   (len ≥ 6, same first letter — "pasword" yes, but "taken"≠"token", "guest"≠"guess", "shell"≠"spell").
+ * - A leading "=" means exact whole word only ("=sudo" matches "sudo" but never "sudoku").
  */
 export function has(c: TextCtx, phrases: readonly string[]): boolean {
   for (const ph of phrases) {
-    const p = nk(ph);
+    const exact = ph.startsWith("=");
+    const p = nk(exact ? ph.slice(1) : ph);
     if (!/^[\p{L}\p{N}]+$/u.test(p)) {
-      if (c.n.includes(p)) return true;
+      const re = phraseRe(p);
+      if (re.test(c.n)) return true;
+      const lp = p.replace(/[_\-./\\"'`*~|]+/g, " ").replace(/\s+/g, " ").trim();
+      if (lp && lp !== p && phraseRe(lp).test(c.loose)) return true;
       continue;
     }
     for (const w of c.w) {
       if (w === p) return true;
+      if (exact) continue;
       if (p.length >= 4 && w.startsWith(p)) return true;
-      if (p.length >= 5 && lev(w, p, 1) <= 1) return true;
+      if (p.length >= 6 && w[0] === p[0] && lev(w, p, 1) <= 1) return true;
     }
   }
   return false;

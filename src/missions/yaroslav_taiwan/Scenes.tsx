@@ -22,6 +22,11 @@ function Hud({ t, label }: { t: number; label: string }) {
       <circle cx={W - 30} cy="9" r="3" fill="#f33" opacity={Math.floor(t * 2) % 2 ? 1 : 0.25} />
       <text x={W - 24} y="12">REC</text>
       <text x="6" y={H - 6} opacity="0.6">{label}</text>
+      {/* no real footage ships: the drawn frames are the recovered storyboard, on purpose */}
+      <rect x={W - 112} y={H - 15} width="108" height="11" fill="#000" opacity="0.55" />
+      <text x={W - 7} y={H - 7} textAnchor="end" fontSize="7" opacity="0.85">
+        ▦ RECOVERED STORYBOARD
+      </text>
     </g>
   );
 }
@@ -51,10 +56,13 @@ function MetroExit({ t, num, signColor }: { t: number; num: number; signColor: s
         <rect x="-11" y="-18" width="6" height="14" rx="2" fill="#ff4d6d" />
       </g>
       {/* big exit sign */}
-      <g transform={`translate(18 ${22 + Math.sin(t * 1.3) * 1.5})`}>
-        <rect width="98" height="44" rx="4" fill={signColor} stroke="#111" strokeWidth="2" />
-        <text x="49" y="31" textAnchor="middle" fontSize="24" fontWeight="900" fill="#111">
-          {num}號出口
+      <g transform={`translate(10 ${20 + Math.sin(t * 1.3) * 1.5})`}>
+        <rect width="118" height="66" rx="5" fill={signColor} stroke="#111" strokeWidth="2.5" />
+        <text x="30" y="52" textAnchor="middle" fontSize="50" fontWeight="900" fill="#111">
+          {num}
+        </text>
+        <text x="86" y="40" textAnchor="middle" fontSize="20" fontWeight="900" fill="#111">
+          號出口
         </text>
       </g>
       <g transform="translate(232 28)">
@@ -83,7 +91,7 @@ function Market({ t }: { t: number }) {
           <g key={i}>
             <rect x={s.x} y="50" width="96" height="76" fill="#2c1f3d" />
             <rect x={s.x + 6} y="30" width="84" height="26" rx="4" fill="none" stroke={s.c} strokeWidth="3" opacity={flick} />
-            <text x={s.x + 48} y="50" textAnchor="middle" fontSize="17" fontWeight="900" fill={s.c} opacity={flick}>
+            <text x={s.x + 48} y="51" textAnchor="middle" fontSize={i === 1 ? 24 : 17} fontWeight="900" fill={s.c} opacity={flick}>
               {s.label}
             </text>
             {/* steam */}
@@ -147,8 +155,8 @@ function Temple({ t }: { t: number }) {
           <rect key={x} x={x} y="78" width="8" height="80" fill="#d4342a" />
         ))}
         {/* name plaque */}
-        <rect x="128" y="80" width="64" height="18" fill="#111" stroke="#ffd23f" />
-        <text x="160" y="94" textAnchor="middle" fontSize="13" fontWeight="900" fill="#ffd23f">
+        <rect x="112" y="78" width="96" height="28" fill="#111" stroke="#ffd23f" strokeWidth="2" />
+        <text x="160" y="99" textAnchor="middle" fontSize="21" fontWeight="900" fill="#ffd23f">
           星光廟
         </text>
         {/* incense burner + smoke */}
@@ -222,8 +230,8 @@ function Studio({ t }: { t: number }) {
         </g>
       ))}
       {/* sign */}
-      <rect x="110" y="8" width="100" height="24" rx="3" fill="#ff1e3c" opacity={0.4 + 0.6 * on(2)} />
-      <text x="160" y="26" textAnchor="middle" fontSize="16" fontWeight="900" fill="#fff">
+      <rect x="95" y="6" width="130" height="34" rx="3" fill="#ff1e3c" opacity={0.5 + 0.5 * on(2)} />
+      <text x="160" y="31" textAnchor="middle" fontSize="24" fontWeight="900" fill="#fff">
         攝影棚
       </text>
       {/* clapperboard */}

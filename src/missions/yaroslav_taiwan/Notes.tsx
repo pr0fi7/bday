@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { useMissionState } from "@/lib/game-engine/missionContext";
-import { NOTES_EDIT, NOTES_ROUTE, NOTES_TITLE, PATIENCE, type NoteToken, type NoteWord } from "./data";
+import { useMission, useMissionState } from "@/lib/game-engine/missionContext";
+import { NOTES_EDIT, NOTES_ROUTE, NOTES_TITLE, PATIENCE, PATIENCE_PER_HINT, type NoteToken, type NoteWord } from "./data";
 
 const REFUSALS = ["導演：自己讀！ (\"Read it yourself!\")", "The director is sipping bubble tea and ignoring you.", "沒有了。 The patience jar is empty."];
 
@@ -12,7 +12,10 @@ export function Notes({ focus }: { focus?: "route" | "edit" } = {}) {
   const [glossed, setGlossed] = useMissionState<string[]>("glossed", []);
   const [picked, setPicked] = useState<NoteWord | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const left = PATIENCE - glossed.length;
+  // the patience jar is a joke, not a wall: every revealed hint refills it
+  const { hintLevel } = useMission();
+  const cap = PATIENCE + hintLevel * PATIENCE_PER_HINT;
+  const left = cap - glossed.length;
 
   const word = (tok: NoteToken, k: number) => {
     if (typeof tok === "string") return <span key={k}>{tok}</span>;
@@ -60,15 +63,15 @@ export function Notes({ focus }: { focus?: "route" | "edit" } = {}) {
       <div className="flex items-center gap-2 mb-2 font-sans">
         <button
           type="button"
-          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${pinyin ? "bg-[#2a2216] text-[#f3ecd6] border-[#2a2216]" : "border-[#7a6a4a]/50 text-[#7a6a4a]"}`}
+          className={`min-h-9 px-3 py-1 rounded-full border text-[12px] font-bold ${pinyin ? "bg-[#2a2216] text-[#f3ecd6] border-[#2a2216]" : "border-[#7a6a4a]/50 text-[#7a6a4a]"}`}
           onClick={() => setPinyin(!pinyin)}
           data-testid="notes-pinyin"
         >
           拼音 {pinyin ? "ON" : "OFF"}
         </button>
-        <span className="text-[10px] text-[#7a6a4a]" title="Director's patience: English translations left" data-testid="notes-patience">
+        <span className="text-[12px] text-[#7a6a4a]" title="Director's patience: English translations left" data-testid="notes-patience">
           patience {"☕".repeat(Math.max(0, left))}
-          <span className="opacity-30">{"☕".repeat(PATIENCE - Math.max(0, left))}</span>
+          <span className="opacity-30">{"☕".repeat(Math.min(6, Math.max(0, cap - Math.max(0, left))))}</span>
         </span>
       </div>
       <button
@@ -89,6 +92,11 @@ export function Notes({ focus }: { focus?: "route" | "edit" } = {}) {
       <div className={`font-mono text-[9px] tracking-widest ${focus === "edit" ? "text-[#b04a2a] font-bold" : "text-[#7a6a4a]"}`}>
         剪輯 · EDIT{focus === "route" ? " (for later)" : ""}
       </div>
+      {focus === "edit" && (
+        <p className="font-sans text-[12px] leading-snug text-[#5a4a2a] bg-[#e8dcb8] rounded px-2 py-1 my-1" data-testid="notes-timecode-help">
+          <b>Script supervisor (EN):</b> times are seconds of the <b>source clip</b>. 從第N秒開始 = set the shot&apos;s IN to N.0 s (source timecode 00:00:0N:00). 兩秒 / 四秒 = the shot&apos;s length on the timeline.
+        </p>
+      )}
       <ul className={`text-[15px] ${focus === "route" ? "opacity-50" : ""} ${pinyin ? "leading-[2.1]" : "leading-relaxed"}`}>
         {NOTES_EDIT.map((l, i) => (
           <li key={i} className={i === NOTES_EDIT.length - 1 ? "text-red-700 font-bold" : ""}>
@@ -111,14 +119,18 @@ export function Notes({ focus }: { focus?: "route" | "edit" } = {}) {
                   = {picked.en}
                 </span>
               ) : (
-                <button type="button" className="ml-auto px-2 py-0.5 rounded bg-[#2a2216] text-[#f3ecd6] text-[11px] font-bold" onClick={ask} data-testid="notes-ask">
+                <button type="button" className="ml-auto min-h-9 px-3 py-1 rounded bg-[#2a2216] text-[#f3ecd6] text-[12px] font-bold" onClick={ask} data-testid="notes-ask">
                   ☕ Ask the director
                 </button>
               )
             ) : (
               <span className="text-[#7a6a4a] italic">everyday word — you lived in Taipei, you got this</span>
             )}
-            {refusal && <span className="w-full text-red-700 text-[11px]">{refusal}</span>}
+            {refusal && (
+              <span className="w-full text-red-700 text-[12px]" data-testid="notes-refusal">
+                {refusal} <b className="text-[#2a2216]">💡 Each hint refills the jar with {PATIENCE_PER_HINT} ☕.</b>
+              </span>
+            )}
           </div>
         )}
       </div>

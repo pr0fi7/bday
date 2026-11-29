@@ -76,7 +76,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 Restart the server afterwards. When set, free-text conversations get natural, in-character replies and
-understand naturally phrased messages (Valeria's guest, Maxim's stakeholders, NORA's small talk).
+understand naturally phrased messages (Valeriia's raven letter, Maksym's stakeholders, NORA's small talk).
 All calls are server-side (`src/lib/llm/server.ts`); the key never reaches the browser. Without a key,
 on timeout or on any error, every mission silently uses its deterministic offline logic. The model never
 decides success; each mission's `validate.ts` checks the structured result against the game rules.
@@ -96,16 +96,43 @@ public/media/song/finale.mp3                 finale song
 public/media/song/finale.lrc                 timed lyrics ([mm:ss.xx] line)
 public/media/finale/group.mp4                group appreciation video
 public/media/finale/intro.mp4                optional host narrator intro
+public/media/missions/liya/*                 Liia's memory photos/video (already present, see below)
 ```
+
+Currently in the repo: `public/media/missions/liya/` (`ardennes-benjamin.jpg`, `camino-santiago.jpg`,
+`camino-coast.mp4` + `camino-coast-poster.jpg`, `paris-street.jpg`, `paris-night.jpg`) and
+`public/media/art/birth-of-venus.webp`. No avatars, memes, song or finale video are present yet; their
+fallbacks are used. No file name contains a display name (`liya` is the internal id). No recorded audio
+or video was changed during the name pass: if a clip says or shows an old spelling, it still does.
+Check `camino-coast.mp4` once in `/admin` → Media.
 
 Manifest: `src/content/media.ts`. Preview everything in `/admin` → Media.
 
 ## 6. Editing texts
 
-- `src/content/friends.ts` — names, dossiers, appreciation messages (Myroslav's is an explicit placeholder), interruptions, reward clues.
+- `src/content/friends.ts` — display names (source of truth), dossiers, identity themes, appreciation messages, interruptions, reward clues.
+  All nine appreciation messages are written; Myro's has paragraph breaks (`\n\n`).
 - `src/content/story.ts` — narrator lines, organizer PIN.
-- `src/content/finale.ts` — reveal lines, group message, fallback lyrics.
-- `src/missions/liya/content.ts` — Liya's memories/postcards/letter (placeholders; replace with real photos & captions).
+- `src/content/finale.ts` — reveal lines, group message, fallback captions (neutral lines shown only when `finale.lrc` is missing).
+- `src/missions/liya/content.ts` — Liia's memories, letter and dog (Benjamin, a corgi). The four memories are real:
+  the bicycle trip to Zolote Runo in Kurakhove (~2016), the Ardennes with Benjamin (Oct 2024), the Camino de Santiago
+  (summer 2025) and Paris by car for New Year 2025–2026. There is no photo for the Kurakhove trip (illustrated fallback).
+
+### Display names
+
+Internal ids, completion-code prefixes and cipher data never change. Only the visible names do:
+
+| id | shown as | code prefix |
+|---|---|---|
+| `olya` | Olha | `OLYA-` |
+| `dmitrii` | Dmytrii | `DIMA-` |
+| `yaroslav_trader` | Yaro (the trader) | `YTRD-` |
+| `borys` | Borys | `BORY-` |
+| `yaroslav_taiwan` | Yaroslav (Taiwan / Chinese / film) | `YTWN-` |
+| `liya` | Liia | `LIYA-` |
+| `valeria` | Valeriia | `VALE-` |
+| `myroslav` | Myro | `MYRO-` |
+| `maxim` | Maksym | `MAXM-` |
 
 ## 7. Tests
 

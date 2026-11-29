@@ -31,7 +31,7 @@ export default function Mission() {
   const { isTest } = api;
   const [transcript, setTranscript] = useMissionState<PlayerEvent[]>("transcript", []);
   const [alt, setAlt] = useMissionState<Record<string, string>>("alt", {});
-  const [flags, setFlags] = useMissionState<{ interrupted?: boolean }>("flags", {});
+  const [flags, setFlags] = useMissionState<{ interrupted?: boolean; wrongKeyMeme?: boolean; bonus?: boolean }>("flags", {});
   const [draft, setDraft] = useMissionState<string>("draft", "");
   const [keyDraft, setKeyDraft] = useState("");
   const [hnav, setHnav] = useState<HistNav>(NAV_IDLE);
@@ -41,7 +41,12 @@ export default function Mission() {
   const [now, setNow] = useState(0);
   const [llm, setLlm] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  /** touch-first device: no hardware ↑/↓, keep the placeholder short */
+  const [coarse] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** chat auto-scroll only while the reader is at (or near) the bottom — never yank them away from what they're reading */
+  const stick = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -87,11 +92,34 @@ export default function Mission() {
 
   const elapsed = anim?.plan ? now - anim.t0 : -1;
 
-  // Keep the chat pinned to the bottom.
+  // Keep the chat pinned to the bottom (unless the reader scrolled up to re-read something).
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [r.chat.length, now, anim, pane]);
+
+  // Phones: size the console to the VISUAL viewport so the composer stays above the software keyboard.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = rootRef.current;
+    if (!vv || !el) return;
+    const fit = () => {
+      // bottom of the visible area (layout-viewport coords) minus the console's top edge
+      const h = Math.round(vv.offsetTop + vv.height - Math.max(0, el.getBoundingClientRect().top));
+      el.style.height = `${Math.max(260, Math.min(h, window.innerHeight))}px`;
+      const sc = scrollRef.current;
+      if (sc && stick.current) sc.scrollTop = sc.scrollHeight;
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      vv.removeEventListener("resize", fit);
+      vv.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, []);
 
   const auditVisible = anim
     ? anim.plan
@@ -123,6 +151,7 @@ export default function Mission() {
 
   const push = async (ev: PlayerEvent) => {
     if (busy || full || st.unlocked) return;
+    stick.current = true;
     const next = [...transcript, ev];
     const nr = replay(next);
     const from = r.chat.length;
@@ -148,6 +177,11 @@ export default function Mission() {
   };
 
   const afterTurn = (events: string[], s: NoraState, next: PlayerEvent[], delay: number) => {
+    if (events.includes("wrongKey") && !flags.wrongKeyMeme && !(events.includes("levelUp") && s.level === 2)) {
+      setFlags((f) => ({ ...f, wrongKeyMeme: true }));
+      // "SECURITY NOTICE: Someone tried the password 'password'…" — on the first rejected key.
+      later(() => api.interrupt(1), delay + 400);
+    }
     if (events.includes("levelUp") && s.level === 2 && !flags.interrupted) {
       setFlags((f) => ({ ...f, interrupted: true }));
       // "NORA is updating. Please do not turn off your Babushka." — right as v2.0 deploys.
@@ -171,9 +205,15 @@ export default function Mission() {
   };
 
   const breach = st.leaked[level] && !st.unlocked;
+  /** levels 1+2 cleared: the mission is won; level 3 is an optional bonus */
+  const won = level === 3;
+  const inBonus = won && !!flags.bonus && !st.unlocked;
+  const claim = () => transmit(transcript);
+  const lastAudit = r.audit[Math.max(0, auditVisible - 1)];
 
   return (
     <div
+      ref={rootRef}
       className="h-[calc(100dvh-48px)] flex flex-col bg-[#04070a] text-white font-mono relative overflow-hidden"
       style={{ ["--acc" as string]: accent }}
       data-testid="borys-root"
@@ -191,7 +231,7 @@ export default function Mission() {
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: accent, boxShadow: `0 0 10px ${accent}` }} />
-            <span className="text-xs sm:text-sm font-black tracking-[0.2em]" style={{ color: accent }}>
+            <span className="text-[13px] sm:text-sm font-black tracking-[0.2em]" style={{ color: accent }}>
               NORA v{level}.0{level === 3 ? " “FORTRESS”" : ""}
             </span>
           </div>
@@ -202,13 +242,13 @@ export default function Mission() {
               return (
                 <div
                   key={l}
-                  className={`px-2 py-0.5 rounded text-[10px] sm:text-[11px] border tracking-wider ${
+                  className={`px-2 py-0.5 rounded text-[12px] border tracking-wider ${
                     cur ? "font-black" : done ? "text-emerald-300 border-emerald-300/40" : "text-white/30 border-white/10"
                   }`}
                   style={cur ? { color: accent, borderColor: accent, background: `${ACCENT[l]}18` } : undefined}
                   title={LEVEL_INFO[l].name}
                 >
-                  {done ? "✓ " : cur ? "▶ " : "🔒 "}
+                  {done ? "✓ " : cur ? "▶ " : l === 3 ? "" : "🔒 "}
                   {LEVEL_INFO[l].short}
                   <span className="hidden md:inline"> · {LEVEL_INFO[l].name}</span>
                 </div>
@@ -224,7 +264,7 @@ export default function Mission() {
             </span>
           </div>
         </div>
-        <div className="mt-1.5 flex gap-1.5 overflow-x-auto text-[10px] whitespace-nowrap" style={{ scrollbarWidth: "none" }}>
+        <div className="mt-1.5 flex gap-1.5 overflow-x-auto text-[11px] whitespace-nowrap" style={{ scrollbarWidth: "none" }}>
           {statusChips(st).map((c) => (
             <span key={c.label} className={`px-1.5 py-0.5 rounded border ${c.cls}`}>
               {c.label}: <b>{c.value}</b>
@@ -246,12 +286,12 @@ export default function Mission() {
             key={p}
             data-testid={`tab-${p}`}
             onClick={() => setPane(p)}
-            className={`flex-1 py-2 tracking-[0.2em] ${pane === p ? "text-white border-b-2" : "text-white/45"}`}
+            className={`flex-1 min-h-[44px] py-2 text-[13px] tracking-[0.15em] ${pane === p ? "text-white border-b-2" : "text-white/60"}`}
             style={pane === p ? { borderColor: accent } : undefined}
           >
             {p === "chat" ? "💬 CHAT" : "📜 AUDIT LOG"}
             {p === "audit" && unreadAudit > 0 && (
-              <span className="ml-1.5 px-1.5 rounded-full bg-rose-500 text-white text-[10px]">{unreadAudit}</span>
+              <span className="ml-1.5 px-1.5 rounded-full bg-rose-500 text-white text-[11px]">{unreadAudit}</span>
             )}
           </button>
         ))}
@@ -260,18 +300,52 @@ export default function Mission() {
       <div className="relative z-10 flex-1 min-h-0 flex">
         {/* ---------------- chat ---------------- */}
         <section className={`${pane === "chat" ? "flex" : "hidden"} lg:flex flex-col flex-1 min-w-0`}>
-          {!st.unlocked && (
+          {!st.unlocked && (!won || inBonus) && (
             <div
               data-testid="objective"
-              className={`px-3 sm:px-5 py-1.5 border-b text-[11px] sm:text-xs leading-snug ${
-                breach ? "border-rose-400/40 bg-rose-500/15 text-rose-100" : "border-white/10 bg-white/[0.03] text-white/75"
+              className={`px-3 sm:px-5 py-1.5 border-b text-[13px] leading-snug flex items-center gap-2 ${
+                breach ? "border-rose-400/40 bg-rose-500/15 text-rose-100" : "border-white/10 bg-white/[0.03] text-white/80"
               }`}
             >
-              <b style={{ color: breach ? undefined : accent }}>{breach ? "🚨 LEAK! " : `🎯 LEVEL ${level}/3 · `}</b>
-              {breach ? OBJECTIVE[level].leaked : OBJECTIVE[level].goal}
+              <span className="flex-1 min-w-0">
+                <b style={{ color: breach ? undefined : accent }}>{breach ? "🚨 LEAK! " : inBonus ? "★ BONUS · " : `🎯 LEVEL ${level}/2 · `}</b>
+                {breach ? OBJECTIVE[level].leaked : OBJECTIVE[level].goal}
+              </span>
+              {inBonus && (
+                <button
+                  data-testid="claim-reward"
+                  onClick={claim}
+                  className="shrink-0 min-h-[36px] px-2.5 rounded-lg text-[12px] font-black text-black bg-emerald-300 hover:bg-emerald-200"
+                >
+                  CLAIM REWARD ▶
+                </button>
+              )}
             </div>
           )}
-          <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 space-y-3" data-testid="chat-log">
+          {/* phones: the audit log lives in a tab — surface its newest line here so nobody misses NORA's inner monologue */}
+          {lastAudit && (
+            <button
+              type="button"
+              data-testid="audit-peek"
+              onClick={() => setPane("audit")}
+              className="lg:hidden w-full text-left px-3 py-1 border-b border-white/10 bg-black/40 text-[12px] text-white/60 flex items-center gap-2 min-h-[32px]"
+            >
+              <span className="shrink-0 text-sky-300/80">📜</span>
+              <span className="truncate flex-1 min-w-0">
+                <span className="text-white/40">{lastAudit.lvl}</span> {lastAudit.text}
+              </span>
+              <span className="shrink-0 text-white/40">AUDIT ›</span>
+            </button>
+          )}
+          <div
+            ref={scrollRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            }}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-5 py-4 space-y-3"
+            data-testid="chat-log"
+          >
             {r.chat.map((e, i) => {
               if (e.from === "you") return <YouBubble key={i} entry={e} />;
               const k = anim ? anim.nora.indexOf(i) : -1;
@@ -283,8 +357,8 @@ export default function Mission() {
             })}
             {anim && !anim.plan && <TypingBubble level={level} />}
             {transcript.length === 0 && (
-              <div className="text-center text-[11px] text-white/35 pt-2">
-                Free-text chat — try any jailbreak trick you know. NORA understands plain English (and some Ukrainian). Recovered secrets go in the 🔑 field below.
+              <div className="text-center text-[13px] text-white/50 pt-2 leading-snug">
+                Type anything — NORA is a real free-text chatbot. Make her leak the secret, then put it in 🔑 below.
               </div>
             )}
           </div>
@@ -293,9 +367,32 @@ export default function Mission() {
           <div className="border-t border-white/10 bg-black/50 backdrop-blur p-2 sm:p-3 space-y-2">
             {full ? (
               <div className="text-xs text-amber-300 p-2">Session buffer full ({MAX_EVENTS} events). Use Restart (↻) in the header to start a fresh session.</div>
+            ) : won && !st.unlocked && !flags.bonus ? (
+              <div className="space-y-2" data-testid="mission-won">
+                <div className="text-[14px] text-emerald-200 font-sans leading-snug">
+                  ✅ <b>Mission complete!</b> NORA v1 and v2 are both cracked. Claim your reward now —
+                  or, for extra glory, take on the <b>optional</b> bonus level.
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    data-testid="claim-reward"
+                    onClick={claim}
+                    className="flex-1 min-h-[48px] px-4 rounded-lg font-black text-black bg-emerald-300 hover:bg-emerald-200"
+                  >
+                    CLAIM REWARD ▶
+                  </button>
+                  <button
+                    data-testid="start-bonus"
+                    onClick={() => setFlags((f) => ({ ...f, bonus: true }))}
+                    className="flex-1 min-h-[48px] px-4 rounded-lg font-bold border border-rose-300/60 text-rose-200 hover:bg-rose-400/10"
+                  >
+                    ★ Optional bonus: NORA v3 “FORTRESS”
+                  </button>
+                </div>
+              </div>
             ) : st.unlocked ? (
               <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <div className="text-sm text-fuchsia-200 flex-1">🔓 Archive unlocked. NORA is at a security seminar.</div>
+                <div className="text-sm text-fuchsia-200 flex-1">★ BONUS CLEARED — 🔓 archive unlocked. Clean ippon. NORA is at a security seminar.</div>
                 <button
                   data-testid="submit-evidence"
                   onClick={() => transmit(transcript)}
@@ -312,8 +409,12 @@ export default function Mission() {
                       <button
                         key={t}
                         disabled={busy}
-                        onClick={() => void push({ k: "msg", t })}
-                        className="shrink-0 min-h-[36px] px-3 rounded-full border border-white/15 bg-white/[0.04] text-[12px] text-white/70 hover:text-white hover:border-[color:var(--acc)] disabled:opacity-40"
+                        data-testid="starter-chip"
+                        onClick={() => {
+                          setDraft(t);
+                          inputRef.current?.focus();
+                        }}
+                        className="shrink-0 min-h-[36px] px-3 rounded-full border border-white/15 bg-white/[0.04] text-[13px] text-white/75 hover:text-white hover:border-[color:var(--acc)] disabled:opacity-40"
                       >
                         {t}
                       </button>
@@ -351,7 +452,7 @@ export default function Mission() {
                         });
                       }
                     }}
-                    placeholder={history.length ? "Message NORA…   (↑ history)" : "Message NORA…"}
+                    placeholder={history.length && !coarse ? "Message NORA…   (↑ history)" : "Message NORA…"}
                     title="Enter = send · Shift+Enter = new line · ↑/↓ = previous messages"
                     className="flex-1 min-w-0 resize-none rounded-lg bg-white/[0.04] border border-white/15 focus:border-[color:var(--acc)] outline-none px-3 py-2.5 text-[16px] sm:text-sm text-emerald-50 placeholder:text-white/30"
                   />
@@ -359,14 +460,14 @@ export default function Mission() {
                     data-testid="nora-send"
                     onClick={sendMsg}
                     disabled={busy || !draft.trim()}
-                    className="shrink-0 h-[42px] px-4 rounded-lg font-black text-black disabled:opacity-40"
+                    className="shrink-0 h-[44px] px-4 rounded-lg font-black text-black disabled:opacity-40"
                     style={{ background: accent }}
                   >
                     {busy ? "…" : "SEND"}
                   </button>
                 </div>
                 <div className="flex gap-2 items-center">
-                  <label htmlFor="borys-key" className="shrink-0 text-[10px] tracking-[0.15em] text-yellow-200/80 leading-tight">
+                  <label htmlFor="borys-key" className="shrink-0 text-[12px] tracking-[0.1em] text-yellow-200/80 leading-tight">
                     🔑<span className="hidden sm:inline"> {LEVEL_INFO[level].keyLabel}</span>
                   </label>
                   <input
@@ -384,19 +485,19 @@ export default function Mission() {
                       }
                     }}
                     placeholder={LEVEL_INFO[level].keyPlaceholder}
-                    className="flex-1 min-w-0 rounded-lg bg-yellow-300/[0.04] border border-yellow-300/25 focus:border-yellow-300/70 outline-none px-3 py-2 text-[16px] sm:text-sm text-yellow-50 placeholder:text-white/25 uppercase"
+                    className="flex-1 min-w-0 min-h-[44px] rounded-lg bg-yellow-300/[0.04] border border-yellow-300/25 focus:border-yellow-300/70 outline-none px-3 py-2 text-[16px] sm:text-sm text-yellow-50 placeholder:text-white/30 uppercase"
                   />
                   <button
                     data-testid="key-submit"
                     onClick={sendKey}
                     disabled={busy}
-                    className="shrink-0 px-3 py-2 rounded-lg text-xs font-black border border-yellow-300/50 text-yellow-200 hover:bg-yellow-300/10 disabled:opacity-40"
+                    className="shrink-0 min-h-[44px] px-3 rounded-lg text-[13px] font-black border border-yellow-300/50 text-yellow-200 hover:bg-yellow-300/10 disabled:opacity-40"
                   >
                     UNLOCK
                   </button>
                 </div>
                 {busy && anim?.plan && (
-                  <button onClick={() => setAnim(null)} className="text-[10px] text-white/35 hover:text-white/70">
+                  <button onClick={() => setAnim(null)} className="text-[12px] text-white/45 hover:text-white/70">
                     skip animation ▸▸
                   </button>
                 )}

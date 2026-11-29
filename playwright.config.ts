@@ -9,7 +9,13 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
-    { name: "mobile", use: { ...devices["Pixel 7"] }, testMatch: /mobile\.spec\.ts/ },
+    { name: "mobile", use: { ...devices["Pixel 7"] }, testMatch: /(mobile|shell)\.spec\.ts/ },
+    // every solver, tapped through on a phone-sized touch screen
+    {
+      name: "mobile-solvers",
+      use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+      testMatch: /single\.spec\.ts/,
+    },
   ],
   webServer: process.env.E2E_NO_SERVER
     ? undefined

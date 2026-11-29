@@ -58,10 +58,12 @@ export function RuleLine({ kind, decided }: { kind: Sector["kind"]; decided: boo
       ? "⚡ Блиц: 3 questions · 20 s each · ONE answer each. All three right → point to the знатоки. One miss or the gong → the blitz goes to the телезрители, and it's over."
       : decided
         ? "Point decided. No clock now — crack it to win what's inside."
-        : "⏱ 1 minute to argue. At the gong: «Время! Ответ!» — 10 s for one final answer. Your FIRST answer decides the point.";
+        : kind === "box"
+          ? "⏱ 1 minute to find it. Your FIRST object decides the point — after that, keep searching without a clock."
+          : "⏱ 1 minute to argue, then «Время! Ответ!» — 10 s. Your FIRST answer decides the point; after that, no clock until you crack it.";
   return (
     <p
-      className="text-[11px] sm:text-xs rounded px-2 py-1 leading-snug"
+      className="text-[13px] rounded px-2 py-1 leading-snug"
       style={{ fontFamily: TYPE, background: kind === "blitz" ? "#fff1c9" : "rgba(255,255,255,.55)", color: INK }}
       data-testid="rule-line"
     >
@@ -81,7 +83,7 @@ export function QuestionHeader({ sector, sub, remaining, seconds, grace, onClose
   return (
     <div className="flex items-center gap-3 rounded-lg px-3 py-2 text-white" style={{ background: FELT, border: `1px solid ${GOLD}` }}>
       <div className="flex flex-col leading-tight min-w-0">
-        <span className="text-[10px] tracking-[.25em] opacity-75" style={{ fontFamily: TYPE }}>
+        <span className="text-[11px] tracking-[.2em] opacity-75" style={{ fontFamily: TYPE }}>
           {sector.kind === "blitz" ? "БЛИЦ · all 3 or nothing" : "ВНИМАНИЕ, ВОПРОС!"}
         </span>
         <span className="font-bold text-sm sm:text-base truncate" style={{ fontFamily: SERIF, color: GOLD }}>
@@ -92,7 +94,7 @@ export function QuestionHeader({ sector, sub, remaining, seconds, grace, onClose
       <div className="ml-auto">
         <Clock remaining={remaining} seconds={seconds} grace={grace} />
       </div>
-      <button type="button" className="text-lg leading-none px-1" onClick={onClose} data-testid="question-close" aria-label="Close the question">
+      <button type="button" className="text-lg leading-none w-11 h-11 -mr-2 shrink-0" onClick={onClose} data-testid="question-close" aria-label="Close the question">
         ✕
       </button>
     </div>
@@ -107,7 +109,7 @@ export function AttentionCard({ sector }: { sector: Sector }) {
       initial={{ scale: 0.6, opacity: 0, rotateX: 60 }}
       animate={{ scale: 1, opacity: 1, rotateX: 0 }}
       transition={{ type: "spring", stiffness: 180, damping: 14 }}
-      className="rounded-xl px-6 py-10 text-center text-white"
+      className="rounded-xl px-6 py-8 text-center text-white"
       style={{ background: `radial-gradient(circle at 50% 40%, #33416a, ${FELT})`, border: `2px solid ${GOLD}` }}
       data-testid="attention-card"
     >
@@ -115,7 +117,7 @@ export function AttentionCard({ sector }: { sector: Sector }) {
       <div className="text-2xl sm:text-3xl font-black italic" style={{ fontFamily: SERIF, color: GOLD }}>
         {words}
       </div>
-      <div className="text-xs mt-2 opacity-70" style={{ fontFamily: TYPE }}>
+      <div className="text-[13px] mt-2 opacity-70" style={{ fontFamily: TYPE }}>
         {sector.kind === "blitz" ? "three questions · 20 seconds each · all or nothing" : sector.kind === "box" ? "one minute to find it" : "one minute of discussion"}
       </div>
     </motion.div>
@@ -153,7 +155,7 @@ export function AnswerBox({ value, onChange, onSubmit, placeholder = "Your team'
       <button
         type="submit"
         disabled={locked || !value.trim()}
-        className="px-4 py-2 rounded-lg font-bold text-white disabled:opacity-40"
+        className="px-4 py-2 min-h-[44px] rounded-lg font-bold text-white disabled:opacity-40"
         style={{ background: TERRACOTTA, fontFamily: SERIF }}
         data-testid="chgk-answer"
       >
@@ -173,7 +175,7 @@ export function QuestionText({ text }: { text: string }) {
 
 export function ViewersBadge({ prize }: { prize: string }) {
   return (
-    <div className="text-xs rounded px-2 py-1 self-start" style={{ background: "#ffe3dc", color: TERRACOTTA, fontFamily: TYPE }} data-testid="viewers-point">
+    <div className="text-[13px] rounded px-2 py-1 self-start" style={{ background: "#ffe3dc", color: TERRACOTTA, fontFamily: TYPE }} data-testid="viewers-point">
       📺 The point went to the viewers. The sector stays on the table until you crack it — for {prize}, not for points.
     </div>
   );

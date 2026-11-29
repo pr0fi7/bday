@@ -10,7 +10,9 @@ export function CompanyRoom({
   slots,
   objections,
   onClear,
+  stickyTop = 0,
 }: {
+  stickyTop?: number;
   company: Company;
   slots: Slots;
   objections: Objection[];
@@ -18,7 +20,8 @@ export function CompanyRoom({
 }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 sm:p-4 max-w-6xl mx-auto w-full">
-      <div className="sticky top-0 z-20 lg:static lg:col-start-1 lg:row-start-2">
+      {/* phones: the calculator sticks under the shell header while the raw cards scroll beneath it */}
+      <div className="sticky z-20 lg:static lg:col-start-1 lg:row-start-2" style={{ top: stickyTop }}>
         <Calculator company={company} slots={slots} onClear={onClear} />
       </div>
       <div className="lg:col-start-1 lg:row-start-1">
@@ -95,7 +98,7 @@ function Card({ title, icon, children }: { title: string; icon: string; children
   );
 }
 
-const rawChip = "rounded-md bg-[#0a1628] text-[#f3dc8a] font-mono font-black px-2 py-1 hover:bg-[#13284d]";
+const rawChip = "min-h-[44px] rounded-md bg-[#0a1628] text-[#f3dc8a] font-mono font-black px-2 py-1 hover:bg-[#13284d]";
 
 function Billing({ company }: { company: Company }) {
   const cu = TOKEN[raw(company, "customers")];
@@ -216,7 +219,7 @@ function Slot({ company, k, slots, onClear, placeholder }: { company: Company; k
         data-drop={id}
         data-testid={`slot-${company.id}-${k}`}
         onClick={() => d.tap(id)}
-        className={`min-w-[70px] sm:min-w-[84px] min-h-[38px] rounded-md px-1.5 py-1 font-mono text-xs sm:text-sm font-bold text-center transition ${
+        className={`min-w-[70px] sm:min-w-[84px] min-h-[44px] rounded-md px-1.5 py-1 font-mono text-xs sm:text-sm font-bold text-center transition ${
           t ? "bg-[#0a1628] text-[#f3dc8a] border border-[#d4af37]/60" : "border-2 border-dashed border-white/30 text-white/40"
         } ${isHeld ? "ring-4 ring-[#d4af37]" : glow ? "ring-2 ring-[#d4af37] bg-[#d4af37]/15" : ""}`}
       >
@@ -227,7 +230,7 @@ function Slot({ company, k, slots, onClear, placeholder }: { company: Company; k
           type="button"
           aria-label={`clear ${k}`}
           onClick={() => onClear(k)}
-          className="absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-white/85 text-[#0a1628] text-[10px] font-black leading-none shadow"
+          className="absolute -top-3 -right-3 w-7 h-7 rounded-full bg-white/85 text-[#0a1628] text-[11px] font-black leading-none shadow"
         >
           ✕
         </button>
@@ -271,7 +274,7 @@ function Calculator({ company, slots, onClear }: { company: Company; slots: Slot
               id={resultId(company.id, "arr")}
               label={fmtEUR(calc.arr)}
               testId={`res-${company.id}-arr`}
-              className="rounded-md bg-[#d4af37] text-[#0a1628] font-mono font-black px-2 py-1"
+              className="min-h-[44px] rounded-md bg-[#d4af37] text-[#0a1628] font-mono font-black px-2 py-1"
             />
           ) : (
             <span className="text-white/30 font-mono">?</span>
@@ -289,7 +292,7 @@ function Calculator({ company, slots, onClear }: { company: Company; slots: Slot
               id={resultId(company.id, "runway")}
               label={fmtMonths(calc.runway)}
               testId={`res-${company.id}-runway`}
-              className="rounded-md bg-[#d4af37] text-[#0a1628] font-mono font-black px-2 py-1"
+              className="min-h-[44px] rounded-md bg-[#d4af37] text-[#0a1628] font-mono font-black px-2 py-1"
             />
           ) : (
             <span className="text-white/30 font-mono">?</span>

@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   title: "WHO MADE ME WHO I AM?",
   description: "The Identity Reconstruction Protocol — a birthday archive in nine exhibits.",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#15110c" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#15110c" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

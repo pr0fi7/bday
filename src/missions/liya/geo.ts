@@ -1,5 +1,4 @@
 /** Tiny map maths: bounds derived from content, equirectangular projection, pin checking. Pure. */
-import type { Memory } from "./content";
 
 export interface Bounds {
   lonMin: number;
@@ -12,26 +11,39 @@ export interface LatLon {
   lon: number;
 }
 
-/** Pin tolerance in "degrees on the ground" (~1° ≈ 111 km). */
-export const PIN_TOLERANCE_DEG = 2.4;
+/** Generous pin tolerance in "degrees on the ground" (~1° ≈ 111 km): a tap counts for the memory nearest to it within this radius. */
+export const PIN_TOLERANCE_DEG = 5;
 /** SVG units per degree of latitude. */
 export const SCALE = 10;
 
-const DEFAULT: Bounds = { lonMin: -11, lonMax: 31, latMin: 35, latMax: 61 };
+/** Fixed frame: Galicia (west) to eastern Ukraine (east). Grows if a memory ever falls outside it. */
+const DEFAULT: Bounds = { lonMin: -10.5, lonMax: 40, latMin: 38.5, latMax: 54 };
 
-/** Default Europe frame, grown to include every memory (+ padding) so organizer edits never fall off the map. */
-export function mapBounds(memories: Memory[]): Bounds {
+export function mapBounds(memories: { lat: number; lon: number }[]): Bounds {
   const b = { ...DEFAULT };
   for (const m of memories) {
-    b.lonMin = Math.min(b.lonMin, Math.floor(m.lon - 4));
-    b.lonMax = Math.max(b.lonMax, Math.ceil(m.lon + 4));
-    b.latMin = Math.min(b.latMin, Math.floor(m.lat - 3));
-    b.latMax = Math.max(b.latMax, Math.ceil(m.lat + 3));
+    b.lonMin = Math.min(b.lonMin, Math.floor(m.lon - 2));
+    b.lonMax = Math.max(b.lonMax, Math.ceil(m.lon + 2));
+    b.latMin = Math.min(b.latMin, Math.floor(m.lat - 2));
+    b.latMax = Math.max(b.latMax, Math.ceil(m.lat + 2));
   }
   b.latMin = Math.max(-85, b.latMin);
   b.latMax = Math.min(85, b.latMax);
   return b;
 }
+
+/** Country names drawn on the map so the places are findable without borders. */
+export const COUNTRY_LABELS: { name: string; lat: number; lon: number }[] = [
+  { name: "SPAIN", lat: 40.2, lon: -4.2 },
+  { name: "FRANCE", lat: 45.3, lon: 2.6 },
+  { name: "BELGIUM", lat: 52.9, lon: 3.4 },
+  { name: "GERMANY", lat: 49.3, lon: 11.5 },
+  { name: "POLAND", lat: 52.9, lon: 21.5 },
+  { name: "ITALY", lat: 43.2, lon: 12.0 },
+  { name: "UKRAINE", lat: 50.2, lon: 30.5 },
+  { name: "Black Sea", lat: 43.3, lon: 34.0 },
+  { name: "Atlantic", lat: 46.0, lon: -7.8 },
+];
 
 export function lonFactor(b: Bounds) {
   return Math.cos((((b.latMin + b.latMax) / 2) * Math.PI) / 180);
@@ -57,11 +69,32 @@ export function degDistance(a: LatLon, b: LatLon) {
   return Math.sqrt(dlat * dlat + dlon * dlon);
 }
 
-export function isPinCorrect(m: Memory, pin: unknown): boolean {
-  if (!pin || typeof pin !== "object") return false;
+function asLatLon(pin: unknown): LatLon | null {
+  if (!pin || typeof pin !== "object") return null;
   const p = pin as Partial<LatLon>;
-  if (typeof p.lat !== "number" || typeof p.lon !== "number" || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return false;
-  return degDistance({ lat: p.lat, lon: p.lon }, m) <= PIN_TOLERANCE_DEG;
+  if (typeof p.lat !== "number" || typeof p.lon !== "number" || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return null;
+  return { lat: p.lat, lon: p.lon };
+}
+
+/** The memory a tap points at: the nearest marker, if within the tolerance. */
+export function nearestMemory<T extends LatLon & { id: string }>(all: T[], pin: unknown): T | null {
+  const p = asLatLon(pin);
+  if (!p) return null;
+  let best: T | null = null;
+  let bestD = Infinity;
+  for (const m of all) {
+    const d = degDistance(p, m);
+    if (d < bestD) {
+      bestD = d;
+      best = m;
+    }
+  }
+  return best && bestD <= PIN_TOLERANCE_DEG ? best : null;
+}
+
+/** A pin is correct if the nearest memory marker to it is this memory (and it is within the tolerance). */
+export function isPinCorrect<T extends LatLon & { id: string }>(m: T, pin: unknown, all: T[] = [m]): boolean {
+  return nearestMemory(all, pin)?.id === m.id;
 }
 
 export function formatCoords(p: LatLon) {

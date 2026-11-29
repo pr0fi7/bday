@@ -2,13 +2,15 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useGame } from "@/lib/persistence/store";
-import { fetchSession } from "@/lib/session/client";
+import { fetchSession, setRole } from "@/lib/session/client";
 import { normalizeSessionCode } from "@/lib/session/code";
 import { Pixel } from "@/components/pixel/Pixel";
 
 export default function Join() {
   const router = useRouter();
   const setSessionCode = useGame((s) => s.setSessionCode);
+  const current = useGame((s) => s.sessionCode);
+  const [closed, setClosed] = useState(false);
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,9 +25,15 @@ export default function Join() {
     if (c.length < 3) return setErr("The code is on the TV. It has 4 letters. The AI believes in you.");
     setBusy(true);
     try {
-      await fetchSession(c);
+      const { state } = await fetchSession(c);
+      // closed joining only stops NEW phones; a phone already in this party may always come back
+      if (state.joinOpen === false && current !== c) {
+        setClosed(true);
+        return;
+      }
       setSessionCode(c);
-      router.push("/play");
+      setRole("player");
+      router.replace("/play");
     } catch {
       setErr("Server unreachable. You can still play in single-device mode and type your completion code on the TV later.");
     } finally {
@@ -51,6 +59,7 @@ export default function Join() {
           onChange={(e) => {
             setCode(e.target.value.toUpperCase());
             setErr("");
+            setClosed(false);
           }}
           onKeyDown={(e) => e.key === "Enter" && join()}
           placeholder="ABCD"
@@ -58,6 +67,11 @@ export default function Join() {
           autoFocus
         />
         {err && <p className="text-stamp text-sm mt-2">{err}</p>}
+        {closed && (
+          <p className="text-phosphor text-sm mt-2" data-testid="join-closed">
+            The check-in desk is closed for now — the investigation is already under way. Ask the host to reopen joining, or help a friend with their mission!
+          </p>
+        )}
         <button className="btn btn-primary mt-4 w-full !py-3" onClick={join} disabled={busy} data-testid="join-submit">
           {busy ? "CHECKING DOCUMENTS…" : "JOIN THE INVESTIGATION"}
         </button>
@@ -65,12 +79,16 @@ export default function Join() {
           className="btn btn-ghost mt-3 w-full !normal-case !tracking-normal !font-sans !font-normal !text-sm"
           onClick={() => {
             setSessionCode(null);
-            router.push("/play");
+            setRole("player");
+            router.replace("/play");
           }}
           data-testid="join-offline"
         >
           Play on this device only (no sync)
         </button>
+        <p className="text-xs text-muted mt-4 leading-snug" data-testid="join-fallback">
+          Can&apos;t connect? Finish your mission and read your completion code to the host.
+        </p>
       </div>
     </main>
   );

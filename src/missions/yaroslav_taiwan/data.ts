@@ -82,6 +82,8 @@ export const NOTES_EDIT: readonly NoteToken[][] = [
 ];
 /** Cups of the director's patience = English glosses the player may ask for. */
 export const PATIENCE = 4;
+/** Every revealed shell hint refills the jar by this many cups (a stuck player is never blocked). */
+export const PATIENCE_PER_HINT = 3;
 
 export const noteText = (line: readonly NoteToken[]) => line.map((x) => (typeof x === "string" ? x : x.t)).join("");
 

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { useMission, useMissionState } from "@/lib/game-engine/missionContext";
-import { DRAFT, type Pt, type Role } from "./court";
+import { DRAFT, weakestSpot, type Pt, type Role } from "./court";
 import { replay, type Decision } from "./rally";
 import { Caption, Scoreboard, Ticker, Wipe } from "./Broadcast";
 import { FormationStage } from "./Formation";
@@ -27,7 +27,7 @@ export default function Mission() {
     if (stage === "formation")
       return { text: "5th set, 14:14, first to 15 and win by two. The assistant coach drew our reception on the whiteboard. It is… a choice. Fix it.", tone: "info" };
     // remount (reload / broadcast interrupt): restore the last commentary instead of a generic line
-    const s = replay(seed, decisions);
+    const s = replay(seed, decisions, weakestSpot(pos).q);
     const evs = s.events.filter((e) => e.at === decisions.length - 1);
     if (evs.length) {
       const point = evs.find((e) => e.point);
@@ -44,7 +44,8 @@ export default function Mission() {
     return () => clearTimeout(t);
   }, [wipe]);
 
-  const state = useMemo(() => replay(seed, decisions), [seed, decisions]);
+  const weak = useMemo(() => weakestSpot(pos), [pos]);
+  const state = useMemo(() => replay(seed, decisions, weak.q), [seed, decisions, weak.q]);
   const say = (text: string, tone: Tone = "info") => setCaption({ text, tone });
 
   const onFault = () => {
@@ -62,7 +63,7 @@ export default function Mission() {
   const decide = (d: Decision) => {
     if (state.phase.kind === "over") return;
     const next = [...decisions, d];
-    const s = replay(seed, next);
+    const s = replay(seed, next, weak.q);
     if (s.error) {
       say(`The referee refuses: ${s.error}`, "bad");
       return;
@@ -124,7 +125,7 @@ export default function Mission() {
           <FormationStage pos={pos} setPos={setPos} onLock={lock} onFeedback={say} onFault={onFault} />
         ) : (
           <div className="mx-auto w-full max-w-5xl space-y-3 p-3">
-            <Match key={attempt} test={api.isTest} state={state} decisionsCount={decisions.length} onDecide={decide} />
+            <Match key={attempt} test={api.isTest} state={state} decisionsCount={decisions.length} onDecide={decide} weak={weak} />
             {over === "us" && (
               <div className="rounded-lg border-2 border-[#ffb703] bg-[#0b1d3a] p-4 text-center" data-testid="full-time">
                 <div className="text-xs font-black tracking-[0.4em] text-[#ffb703]">FULL TIME · 3 : 2</div>
@@ -139,7 +140,10 @@ export default function Mission() {
                   <div className="mt-3 rounded bg-red-600/20 p-2 text-sm text-red-200" data-testid="submit-error">
                     {result}
                     <div className="mt-2">
-                      <button className="rounded border border-white/30 px-3 py-1 text-xs" onClick={() => setStage("formation")}>
+                      <button className="min-h-11 rounded border border-white/30 px-3 py-1 text-xs" onClick={() => {
+                          replaySet();
+                          setStage("formation");
+                        }}>
                         Back to the whiteboard
                       </button>
                     </div>
@@ -153,9 +157,22 @@ export default function Mission() {
                   The AI takes the set {state.them}:{state.us}
                 </div>
                 <p className="mt-1 text-sm text-white/70">The commentator has fainted. The federation agrees to replay from 14:14.</p>
-                <button className="mt-3 rounded-md bg-white px-4 py-2 font-black uppercase text-[#0b1d3a]" onClick={replaySet} data-testid="reset-set">
-                  Replay from 14:14
-                </button>
+                <div className="mt-3 grid gap-2 sm:flex sm:justify-center">
+                  <button className="min-h-11 rounded-md bg-white px-4 py-2 font-black uppercase text-[#0b1d3a]" onClick={replaySet} data-testid="reset-set">
+                    Replay from 14:14
+                  </button>
+                  <button
+                    className="min-h-11 rounded-md border border-white/40 px-4 py-2 font-black uppercase text-white"
+                    onClick={() => {
+                      replaySet();
+                      setStage("formation");
+                      say("Back to the whiteboard. A better reception = a bigger green window on the pass.", "info");
+                    }}
+                    data-testid="back-to-board"
+                  >
+                    Fix the whiteboard first
+                  </button>
+                </div>
               </div>
             )}
           </div>

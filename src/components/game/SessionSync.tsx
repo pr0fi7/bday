@@ -1,60 +1,46 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useGame } from "@/lib/persistence/store";
-import { fetchSession, pushSession, useSync } from "@/lib/session/client";
+import { useSync } from "@/lib/session/client";
+import { syncNow } from "@/lib/session/sync";
 
-const RESET_KEY = "wmm:lastResetSeen";
-
-/** Polls the shared session (if a party code is set) and pushes local completions. Silent when offline. */
+/**
+ * Polls the shared session (if a party code is set), applies organizer changes and pushes anything the server is
+ * missing. Silent when offline; resyncs immediately on reconnect / tab focus / local progress.
+ */
 export function SessionSync() {
   const code = useGame((s) => s.sessionCode);
   const completed = useGame((s) => s.completed);
   const decodedSolved = useGame((s) => s.decodedSolved);
   const vaultOpen = useGame((s) => s.vaultOpen);
   const setSync = useSync((s) => s.set);
-  const pushed = useRef<string>("");
 
-  // poll
   useEffect(() => {
     if (!code) {
-      setSync({ status: "off" });
+      setSync({ status: "off", remote: null, presence: [] });
       return;
     }
-    let alive = true;
-    setSync({ status: "connecting" });
-    const tick = async () => {
-      try {
-        const { backend, state } = await fetchSession(code);
-        if (!alive) return;
-        const seen = Number(localStorage.getItem(RESET_KEY) || 0);
-        if (state.resetAt > seen) {
-          localStorage.setItem(RESET_KEY, String(state.resetAt));
-          if (seen !== 0) useGame.getState().resetAll();
-        }
-        useGame.getState().mergeRemote(state);
-        setSync({ status: "online", backend, lastSync: Date.now() });
-      } catch {
-        if (alive) setSync({ status: "offline" });
-      }
-    };
-    tick();
-    const t = setInterval(tick, 2500);
+    setSync({ status: "connecting", remote: null });
+    void syncNow();
+    const t = setInterval(() => void syncNow(), 2500);
+    const kick = () => void syncNow();
+    const vis = () => document.visibilityState === "visible" && kick();
+    window.addEventListener("online", kick);
+    window.addEventListener("focus", kick);
+    document.addEventListener("visibilitychange", vis);
     return () => {
-      alive = false;
       clearInterval(t);
+      window.removeEventListener("online", kick);
+      window.removeEventListener("focus", kick);
+      document.removeEventListener("visibilitychange", vis);
     };
   }, [code, setSync]);
 
-  // push local changes
+  // local progress → push right away (reconcile pushes only what the server is missing)
+  const sig = JSON.stringify([Object.keys(completed).sort(), decodedSolved, vaultOpen]);
   useEffect(() => {
-    if (!code) return;
-    const sig = JSON.stringify([Object.keys(completed).sort(), decodedSolved, vaultOpen]);
-    if (sig === pushed.current) return;
-    pushed.current = sig;
-    pushSession(code, { completed, decodedSolved, vaultOpen }).catch(() => {
-      pushed.current = "";
-    });
-  }, [code, completed, decodedSolved, vaultOpen]);
+    if (code) void syncNow();
+  }, [code, sig]);
 
   return null;
 }

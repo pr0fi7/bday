@@ -42,18 +42,21 @@ export async function solve(page: Page): Promise<void> {
   await expect(terminal).toBeVisible({ timeout: 20000 });
   // e2e: the tape does not auto-start; it runs fast once ▶ is pressed.
   await expect(terminal).toHaveAttribute("data-playing", "false");
-  // Auto-pauses: 03-04 (Canada/Mexico tariffs), then 04-02 ("Liberation Day" after the close).
+  // Birthday rules by default (Hard mode off): win at $11,000.
+  await expect(page.getByTestId("hard-mode")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("objective")).toContainText("$11,000");
+  // The tape starts on 2025-03-24 and auto-pauses on 04-02 ("Liberation Day", after the close).
   for (let i = 0; i < 5 && (await date(page)) < "2025-04-02"; i++) await playUntilPause(page);
   await expect(page.getByTestId("replay-date")).toHaveText("2025-04-02");
   await expect(page.getByTestId("breaking-banner")).toContainText("Liberation Day");
   await draw(page);
-  // Short before the next open: $4,000 margin each at 3× ($12,000 positions).
-  await short(page, "AAPL", "4000", 3);
-  await short(page, "TSLA", "4000", 3);
+  // Short before the next open: $4,000 margin each at 2× ($8,000 positions).
+  await short(page, "AAPL", "4000", 2);
+  await short(page, "TSLA", "4000", 2);
   await expect(page.getByTestId("pending-order")).toHaveCount(2);
-  // Resume through the crash headlines (04-03, 04-04) until the goal stops the tape on 04-07.
+  // Resume through the crash headline (04-03) until the goal stops the tape on the 04-04 close.
   for (let i = 0; i < 5 && !(await page.getByTestId("run-won").isVisible()); i++) await playUntilPause(page);
   await expect(page.getByTestId("run-won")).toBeVisible();
-  await expect(page.getByTestId("replay-date")).toHaveText("2025-04-07");
+  await expect(page.getByTestId("replay-date")).toHaveText("2025-04-04");
   await page.getByTestId("submit-run").click();
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { explain, problemOf, validate } from "../validate";
 import { SEGMENTS, STORM, WAYPOINTS } from "../data";
-import { checkPlan, decide, dinMinutes, fmtTime, parseNum, parseTime, routeLegs, situation, type Pauses } from "../logic";
+import { checkPlan, decide, departFromJunction, dinMinutes, fmtTime, parseNum, parseTime, routeLegs, situation, type Pauses } from "../logic";
 import { DICTS, problemText } from "../i18n";
 import { TRAILS, heightAt, trailLengthM } from "../terrain";
 
@@ -83,6 +83,11 @@ describe("dmitrii validator — plan stage", () => {
     fails(north({ B: 20 }), /D .*15:38/);
     fails(north({ D: 20 }), /D .*15:38/);
   });
+  it("the 16:45 deadline binds: lavish 30-min breaks on the forest route arrive 17:00", () => {
+    fails(forest({ B: 30, H: 30 }, { ...WIN, pauses: { B: 30, H: 30 } }), /17:00 — nach 16:45/);
+    expect(validate(forest({ B: 30, H: 10 }, { ...WIN, pauses: { B: 30, H: 10 } })).ok).toBe(true);
+    fails(north({ B: 30 }), /D .*15:48/);
+  });
   it("rejects illegal breaks", () => {
     fails(north({ B: 15 }), /Pausen/);
     fails(north({ A: 10 }), /Pausen/);
@@ -93,6 +98,17 @@ describe("dmitrii validator — plan stage", () => {
 describe("dmitrii validator — live storm decision", () => {
   it("pushing over the col after the update = lightning", () => fails(north({}, { ...WIN, next: "D" }), /Joch|Haare/));
   it("forest planners also cannot detour over the col", () => fails(forest({}, { ...WIN, next: "D" }), /Joch/));
+  it("the lightning verdict explains the failure with the player's own turnaround", () => {
+    expect(problemOf(north({}, { ...WIN, next: "D" }))?.p).toMatchObject({ why: "passed", turn: "14:45", dep: "14:58" });
+    expect(problemOf(north({ B: 10 }, { ...WIN, next: "D", turnaround: "15:15", pauses: { B: 10 } }))?.p).toMatchObject({ why: "wrong", dep: "14:58" });
+    expect(problemOf(forest({ H: 20 }, { ...WIN, next: "D", turnaround: "", pauses: {} }))?.p).toMatchObject({ why: "none", dep: "14:48" });
+    expect(explain(north({}, { ...WIN, next: "D" }), "en")).toMatch(/own turnaround 14:45 had already passed/);
+  });
+  it("earliest departure from B = arrival + break (or the chocolate strike)", () => {
+    expect(fmtTime(departFromJunction(situation(NORTH, {})!, {}))).toBe("14:58");
+    expect(fmtTime(departFromJunction(situation(FOREST, { H: 10 })!, {}))).toBe("14:48");
+    expect(fmtTime(departFromJunction(situation(FOREST, { B: 20 })!, { B: 20 }))).toBe("15:08");
+  });
   it("going back to the car park misses dinner", () => fails(north({}, { ...WIN, next: "A" }), /Parkplatz/));
   it("the closed trail stays closed", () => fails(north({}, { ...WIN, next: "C" }), /GESPERRT/));
   it("needs the derived turnaround time", () => {

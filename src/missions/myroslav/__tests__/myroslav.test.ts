@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validate, type Evidence } from "../validate";
 import { SOLUTION_FORMATION } from "../solution";
-import { DRAFT, checkFormation, checkOverlap, courtZones, nextSetterZone, receptionMap, rotationZones, serverRole } from "../court";
+import { DRAFT, weakestSpot, checkFormation, checkOverlap, courtZones, nextSetterZone, receptionMap, rotationZones, serverRole } from "../court";
 import {
   AI_HITTERS,
   attackOptions,
@@ -10,6 +10,7 @@ import {
   effectiveBlockers,
   makeSituation,
   passQuality,
+  passWindow,
   rng,
   replay,
   resolveAttack,
@@ -17,7 +18,7 @@ import {
   type MatchState,
   type Situation,
 } from "../rally";
-import { hints } from "../hints";
+import { hints, guide } from "../hints";
 
 /** Plays the reference policy until the set is over. */
 function playBest(seed: number): Decision[] {
@@ -82,7 +83,11 @@ describe("myroslav court rules", () => {
     expect(checkFormation({ ...SOLUTION_FORMATION, OH2: { x: 2.6, y: 6.6 }, L: { x: 6.6, y: 6.6 } }).ok).toBe(true);
     expect(checkFormation({ ...SOLUTION_FORMATION, OH1: { x: 8, y: 2 }, S: { x: 8.5, y: 2.6 } }).ok).toBe(true);
   });
-  it("has exactly 3 hints", () => expect(hints).toHaveLength(3));
+  it("has exactly 3 hints and a 3–7 step guide", () => {
+    expect(hints).toHaveLength(3);
+    expect(guide.length).toBeGreaterThanOrEqual(3);
+    expect(guide.length).toBeLessThanOrEqual(7);
+  });
 });
 
 describe("myroslav attack reads", () => {
@@ -227,9 +232,29 @@ describe("myroslav fairness", () => {
       }
     }
   });
-  it("pass window is generous (A within ±0.25)", () => {
-    expect(passQuality(0.24)).toBe("A");
-    expect(passQuality(-0.5)).toBe("B");
-    expect(passQuality(0.7)).toBe("C");
+  it("pass window depends on the formation's weakest square", () => {
+    expect(passQuality(0.38, 0.85)).toBe("A");
+    expect(passQuality(0.38, 0.65)).toBe("B");
+    expect(passQuality(0.2, 0.5)).toBe("B");
+    expect(passQuality(0.9, 0.85)).toBe("C");
+    expect(passWindow(weakestSpot({ ...SOLUTION_FORMATION }).q).tier).toBe("great");
+    expect(passWindow(weakestSpot(DRAFT).q).tier).toBe("shaky");
+  });
+  it("the formation changes the replay: the same pass is A with a great reception, B with a shaky one", () => {
+    const d = [{ t: "pass" as const, v: 0.3 }];
+    const great = replay(5, d, 0.85);
+    const shaky = replay(5, d, 0.5);
+    expect(great.phase.kind === "attack" && great.phase.sit.pass).toBe("A");
+    expect(shaky.phase.kind === "attack" && shaky.phase.sit.pass).toBe("B");
+  });
+  it("informed play wins reliably and quickly (≤ 1 AI dig per rally)", () => {
+    let maxLen = 0;
+    for (let seed = 0; seed < 500; seed++) {
+      const ds = playBest(seed);
+      const s = replay(seed, ds, 0.85);
+      expect(s.phase.kind === "over" && s.phase.winner).toBe("us");
+      maxLen = Math.max(maxLen, ds.length);
+    }
+    expect(maxLen).toBeLessThanOrEqual(8);
   });
 });

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ROLE_COLOR } from "./Board";
-import { TRAITS, serverRole } from "./court";
+import { TRAITS, serverRole, type Role } from "./court";
 import {
   AI_HITTERS,
   CALLS,
@@ -10,9 +10,8 @@ import {
   CONFIG_TEXT,
   SCOUT,
   SERVE_ZONES,
-  PASS_A,
-  PASS_B,
   blockRead,
+  passWindow,
   passQuality,
   shadeFor,
   type AIHitter,
@@ -175,11 +174,12 @@ function Blockers({ state, sit, chosen }: { state: MatchState; sit: Situation | 
   );
 }
 
-function PassMeter({ test, onPass }: { test: boolean; onPass: (v: number) => void }) {
+function PassMeter({ test, recv, onPass }: { test: boolean; recv: number; onPass: (v: number) => void }) {
+  const win = passWindow(recv);
   const [v, setV] = useState(-1);
   const vRef = useRef(-1);
   useEffect(() => {
-    const period = test ? 12000 : 1800;
+    const period = test ? 12000 : 2400;
     const t0 = performance.now();
     let raf = 0;
     const loop = (now: number) => {
@@ -192,7 +192,7 @@ function PassMeter({ test, onPass }: { test: boolean; onPass: (v: number) => voi
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, [test]);
-  const q = passQuality(v);
+  const q = passQuality(v, recv);
   const tap = () => onPass(Math.round(vRef.current * 1000) / 1000);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -206,13 +206,13 @@ function PassMeter({ test, onPass }: { test: boolean; onPass: (v: number) => voi
   });
   return (
     <div className="space-y-2">
-      <div className="relative h-5 overflow-hidden rounded-full bg-red-500/40" aria-hidden>
-        <div className="absolute inset-y-0 bg-yellow-400/60" style={{ left: `${(1 - PASS_B) * 50}%`, right: `${(1 - PASS_B) * 50}%` }} />
-        <div className="absolute inset-y-0 bg-emerald-400" style={{ left: `${(1 - PASS_A) * 50}%`, right: `${(1 - PASS_A) * 50}%` }} />
+      <div className="relative h-6 overflow-hidden rounded-full bg-red-500/40" aria-hidden data-testid="pass-meter" data-window={win.a}>
+        <div className="absolute inset-y-0 bg-yellow-400/60" style={{ left: `${(1 - win.b) * 50}%`, right: `${(1 - win.b) * 50}%` }} />
+        <div className="absolute inset-y-0 bg-emerald-400" style={{ left: `${(1 - win.a) * 50}%`, right: `${(1 - win.a) * 50}%` }} />
         <div className="absolute inset-y-[-2px] w-1.5 rounded bg-white shadow" style={{ left: `calc(${(v + 1) * 50}% - 3px)` }} />
       </div>
       <button
-        className={`w-full rounded-md px-4 py-3 text-lg font-black uppercase tracking-widest text-[#0b1d3a] ${q === "A" ? "bg-emerald-400" : q === "B" ? "bg-yellow-300" : "bg-white"}`}
+        className={`w-full min-h-14 rounded-md px-4 py-3 text-lg font-black uppercase tracking-widest text-[#0b1d3a] ${q === "A" ? "bg-emerald-400" : q === "B" ? "bg-yellow-300" : "bg-white"}`}
         onPointerDown={(e) => {
           e.preventDefault();
           tap();
@@ -232,8 +232,11 @@ export function Match(props: {
   state: MatchState;
   decisionsCount: number;
   onDecide: (d: Decision) => void;
+  /** the formation's weakest reception square: the AI serves there */
+  weak: { q: number; who: Role | null; x: number; y: number };
 }) {
-  const { test, state, decisionsCount, onDecide } = props;
+  const { test, state, decisionsCount, onDecide, weak } = props;
+  const pw = passWindow(weak.q);
   const ph = state.phase;
   const [opt, setOpt] = useState<OptionId | null>(null);
   const [ack, setAck] = useState(decisionsCount);
@@ -263,10 +266,15 @@ export function Match(props: {
   const decide = (d: Decision) => {
     onDecide(d);
   };
+  // on a phone the shot buttons sit below the fold: bring them into view once a hitter is picked
+  const shotsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (opt) shotsRef.current?.scrollIntoView({ block: "nearest", behavior: test ? "auto" : "smooth" });
+  }, [opt, test]);
 
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(0,420px)_1fr] lg:items-start" data-testid="rally" data-phase={holding ? "point" : ph.kind}>
-      <div className="relative mx-auto w-full max-w-[420px]" style={{ maxWidth: "min(420px, 44vh)" }}>
+      <div className="relative mx-auto w-full max-w-[min(420px,32vh)] overflow-hidden rounded-lg lg:max-w-[min(420px,44vh)]">
         <svg viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`} className="block h-auto w-full select-none rounded-lg" style={{ background: "#1d4f91", touchAction: "manipulation" }} data-testid="match-court">
           <rect x={0} y={-9} width={9} height={9} fill="#c2410c" stroke="#fff" strokeWidth={0.06} />
           <rect x={0} y={0} width={9} height={4.8} fill="#e8833a" stroke="#fff" strokeWidth={0.06} />
@@ -311,6 +319,9 @@ export function Match(props: {
               <text x={7.5} y={-9.05} fontSize={0.3} textAnchor="middle" fill="#fff">
                 server
               </text>
+              {/* the AI's target: our weakest square (our half is drawn 0..4.8 deep here, so scale y) */}
+              <line x1={7.5} y1={-9.6} x2={weak.x} y2={Math.min(4.5, weak.y * 0.53)} stroke="#7dd3fc" strokeWidth={0.05} strokeDasharray="0.2 0.15" />
+              <circle cx={weak.x} cy={Math.min(4.5, weak.y * 0.53)} r={0.4} fill="none" stroke="#7dd3fc" strokeWidth={0.1} />
             </g>
           )}
 
@@ -421,7 +432,7 @@ export function Match(props: {
             <p className="mt-1 text-xs text-white/80" data-testid="point-why">
               {pointEv.text}
             </p>
-            <button className="mt-2 w-full rounded-md bg-[#ffb703] px-4 py-2.5 font-black uppercase text-[#0b1d3a]" onClick={() => setAck(decisionsCount)} data-testid="next-rally">
+            <button className="mt-2 w-full min-h-12 rounded-md bg-[#ffb703] px-4 py-2.5 font-black uppercase text-[#0b1d3a]" onClick={() => setAck(decisionsCount)} data-testid="next-rally">
               Next rally ▶
             </button>
           </div>
@@ -429,8 +440,15 @@ export function Match(props: {
 
         {!holding && ph.kind === "receive" && (
           <div className="rounded-lg border border-white/10 bg-[#0b1d3a] p-3">
-            <div className="mb-2 text-sm font-black uppercase">🏐 The AI serves. Pass it!</div>
-            <PassMeter key={decisionsCount} test={test} onPass={(v) => decide({ t: "pass", v })} />
+            <div className="mb-1 text-sm font-black uppercase">🏐 The AI serves. Pass it!</div>
+            <p className="mb-2 text-xs text-white/75" data-testid="serve-target">
+              Their scout aims at your weakest square{weak.who ? ` (${weak.who} “${TRAITS[weak.who].nick}”)` : ""}: {Math.round(weak.q * 100)}% →{" "}
+              <b className={pw.tier === "great" ? "text-emerald-300" : pw.tier === "ok" ? "text-yellow-300" : "text-red-300"}>
+                {pw.tier === "great" ? "wide green window" : pw.tier === "ok" ? "normal green window" : "narrow green window"}
+              </b>{" "}
+              (your whiteboard decides this).
+            </p>
+            <PassMeter key={decisionsCount} test={test} recv={weak.q} onPass={(v) => decide({ t: "pass", v })} />
           </div>
         )}
 
@@ -438,8 +456,24 @@ export function Match(props: {
           <div className="rounded-lg border border-white/10 bg-[#0b1d3a] p-3">
             <div className="text-sm font-black uppercase">🎯 Our serve · {serverRole(state.setterZone)} ({TRAITS[serverRole(state.setterZone)].nick})</div>
             <p className="mt-1 text-xs text-white/70">
-              Tap a zone on the court. % = their pass success there (red = they shank it).
+              Tap a zone (on the court or below). % = their pass success there (red = they shank it).
             </p>
+            <div className="mt-2 grid grid-cols-3 gap-1.5" data-testid="serve-buttons">
+              {(["deepL", "deepM", "deepR", "shortL", "shortM", "shortR"] as ServeZone[]).map((z) => (
+                <button
+                  key={z}
+                  className="min-h-12 rounded-md px-1 py-1.5 text-xs font-black text-white"
+                  style={{ background: hotColor(SCOUT[z].pct) + "cc" }}
+                  onClick={() => decide({ t: "serve", zone: z })}
+                  data-testid={`serve-btn-${z}`}
+                >
+                  {SCOUT[z].label}
+                  <span className="block text-sm">
+                    {SCOUT[z].pct}% · {SCOUT[z].passer}
+                  </span>
+                </button>
+              ))}
+            </div>
             <ScoutList />
           </div>
         )}
@@ -452,7 +486,7 @@ export function Match(props: {
             <ScoutList highlight={ph.hitter} />
             <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
               {CALLS.map((c) => (
-                <button key={c} className="rounded-md bg-white px-3 py-2.5 text-sm font-black uppercase text-[#0b1d3a] active:bg-[#ffb703]" onClick={() => decide({ t: "block", call: c })} data-testid={`block-${c}`}>
+                <button key={c} className="min-h-12 rounded-md bg-white px-3 py-2.5 text-sm font-black uppercase text-[#0b1d3a] active:bg-[#ffb703]" onClick={() => decide({ t: "block", call: c })} data-testid={`block-${c}`}>
                   {CALL_LABEL[c]}
                 </button>
               ))}
@@ -473,7 +507,7 @@ export function Match(props: {
               {sit.options.map((o) => (
                 <button
                   key={o.id}
-                  className={`rounded-md px-2 py-2 text-left text-xs font-bold ${opt === o.id ? "bg-[#ffb703] text-[#0b1d3a]" : "bg-white/10 text-white"}`}
+                  className={`min-h-12 rounded-md px-2 py-2 text-left text-xs font-bold ${opt === o.id ? "bg-[#ffb703] text-[#0b1d3a]" : "bg-white/10 text-white"}`}
                   onClick={() => setOpt(o.id)}
                   data-testid={`option-${o.id}`}
                 >
@@ -486,14 +520,14 @@ export function Match(props: {
               ))}
             </div>
             <div className="mt-2 text-[10px] font-black tracking-widest text-white/50">2 · WHICH SHOT?</div>
-            <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            <div ref={shotsRef} className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
               {(["line", "cross", "tip", "tool"] as Shot[]).map((s) => {
                 const ok = !!chosen && (chosen.id !== "dump" || s === "tip");
                 return (
                   <button
                     key={s}
                     disabled={!ok}
-                    className="rounded-md bg-white px-2 py-2.5 text-xs font-black uppercase text-[#0b1d3a] disabled:opacity-30"
+                    className="min-h-12 rounded-md bg-white px-2 py-2.5 text-xs font-black uppercase text-[#0b1d3a] disabled:opacity-30"
                     onClick={() => chosen && decide({ t: "attack", option: chosen.id, shot: s })}
                     data-testid={`shot-${s}`}
                   >

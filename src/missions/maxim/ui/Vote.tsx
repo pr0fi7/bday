@@ -1,7 +1,7 @@
 "use client";
 import { AnimatePresence, motion } from "framer-motion";
 import { councilVotes, GROUPS, outcome, type Agreement, type GroupId } from "../model";
-import { objectionFor } from "../dialogue";
+import { CHAIR, objectionFor } from "../dialogue";
 import { Meeple } from "./Meeple";
 
 export type VoteStage = "defend" | "voting" | "done";
@@ -59,8 +59,8 @@ export function Vote({
         <div className="flex gap-2 items-start">
           <span className="text-3xl">🧓</span>
           <div className="text-sm">
-            <div className="text-[11px] font-mono opacity-60">{obj.speaker} rises:</div>
-            <div className="font-serif font-bold">“{obj.text}”</div>
+            <div className="text-[13px] font-mono opacity-70">{obj.speaker} rises:</div>
+            <div className="font-serif font-bold text-[16px] leading-snug">“{obj.text}”</div>
           </div>
         </div>
         {stage === "defend" ? (
@@ -76,16 +76,16 @@ export function Vote({
               value={defense}
               maxLength={200}
               onChange={(e) => setDefense(e.target.value)}
-              placeholder="One line, Councillor Maxim…"
-              className="flex-1 min-w-0 rounded-lg border-2 border-[#5b3a22]/40 bg-white px-3 py-2 text-base sm:text-sm outline-none focus:border-[#5b3a22]"
+              placeholder={`One line, Councillor ${CHAIR}…`}
+              className="flex-1 min-w-0 min-h-[44px] rounded-lg border-2 border-[#5b3a22]/40 bg-white px-3 py-2 text-base outline-none focus:border-[#5b3a22]"
             />
-            <button data-testid="call-vote" type="submit" className="rounded-lg bg-[#e63946] text-white font-black px-4 py-2 shadow-[0_3px_0_#7a1c24]">
+            <button data-testid="call-vote" type="submit" className="min-h-[48px] rounded-lg bg-[#e63946] text-white font-black px-4 py-2 shadow-[0_3px_0_#7a1c24]">
               🗳 Answer & call the vote
             </button>
           </form>
         ) : (
           <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="text-sm">
-            {defense.trim() && <div className="italic mb-1">Maxim: “{defense.trim()}”</div>}
+            {defense.trim() && <div className="italic mb-1">{CHAIR}: “{defense.trim()}”</div>}
             <div className="font-bold">{reaction}</div>
           </motion.div>
         )}
@@ -109,7 +109,7 @@ export function Vote({
                       <motion.span
                         initial={{ scale: 0 }}
                         animate={{ scale: 1 }}
-                        className={`mt-1 text-[9px] font-black px-1 rounded ${s.yes ? "bg-[#4caf50] text-black" : "bg-[#e63946] text-white"}`}
+                        className={`mt-1 text-[10px] font-black px-0.5 rounded ${s.yes ? "bg-[#4caf50] text-black" : "bg-[#e63946] text-white"}`}
                       >
                         {s.yes ? "AYE" : "NAY"}
                       </motion.span>
@@ -119,7 +119,7 @@ export function Vote({
               );
             })}
           </div>
-          <div className="text-center font-mono text-[#f4ecd8] mt-2">
+          <div className="text-center font-mono text-lg font-bold text-[#f4ecd8] mt-2" data-testid="vote-tally">
             {yes} AYE · {shownVotes - yes} NAY
           </div>
         </div>
@@ -140,7 +140,7 @@ export function Vote({
                 <p className="text-sm">{scene.text}</p>
               </>
             )}
-            {result && <p className="text-xs mt-2 opacity-80">{result}</p>}
+            {result && <p className="text-[13px] mt-2 opacity-80">{result}</p>}
             <button type="button" data-testid="back-to-table" onClick={onBack} className="mt-3 rounded-lg bg-[#d9a441] text-[#2b2118] font-bold px-4 py-2">
               ↩ Back to the table
             </button>

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { validate, type ValeriaEvidence } from "../validate";
-import { MAX_RALLY, lungeLane, poseFor, replayGame, score, shotResult, type Lane, type Shot, type Side } from "../tennis";
+import { MAX_RALLY, GAME_TO, lungeLane, poseFor, replayGame, score, shotResult, type Lane, type Shot, type Side } from "../tennis";
 import { bake } from "../pie";
-import { MIN_WORDS, classifyOffline, isClear, wordCount } from "../raven";
+import { MIN_WORDS, aiConsistent, classifyOffline, isClear, letterFeedback, wordCount } from "../raven";
+import { hints, guide } from "../hints";
 
 /** Plays one game: `strategy` picks the aim from the pose. Returns the shot log until the game ends. */
 function play(game: number, strategy: (lunge: Lane, at: Lane) => Shot): Shot[][] {
@@ -37,16 +38,18 @@ function good(): ValeriaEvidence {
 }
 
 describe("tennis scoring", () => {
-  it("calls the real tennis scores", () => {
+  it("short game: first to 3, sudden death at 2–2 (no deuce loop)", () => {
+    expect(GAME_TO).toBe(3);
     expect(score([]).call).toBe("0–0");
-    expect(score(["V"]).call).toBe("15–0");
-    expect(score(["V", "D", "V"]).call).toBe("30–15");
-    expect(score(["V", "V", "V", "D", "D", "D"]).call).toBe("Deuce");
-    expect(score(["V", "V", "V", "D", "D", "D", "D"]).call).toBe("Advantage Dragon");
-    expect(score(["V", "V", "V", "D", "D", "D", "D", "V"]).call).toBe("Deuce");
-    expect(score(["V", "V", "V", "D", "D", "D", "V", "V"]).winner).toBe("V");
-    expect(score(["V", "V", "V", "V"]).call).toBe("Game Valeria");
-    expect(score(["D", "D", "D", "D"]).winner).toBe("D");
+    expect(score(["V"]).call).toBe("1–0");
+    expect(score(["V", "V"]).call).toBe("Game point Valeriia");
+    expect(score(["V", "V", "D", "D"]).call).toBe("Deciding point");
+    expect(score(["V", "V", "D", "D", "V"]).call).toBe("Game Valeriia");
+    expect(score(["V", "V", "D", "D", "D"]).winner).toBe("D");
+    expect(score(["V", "V", "V"]).winner).toBe("V");
+  });
+  it("no rally lasts longer than MAX_RALLY shots, so a game is at most 5 points × 4 shots", () => {
+    expect(MAX_RALLY).toBeLessThanOrEqual(4);
   });
   it("a wagging tail means a leap all the way to that side", () => {
     expect(lungeLane({ at: 0, tail: 1 })).toBe(2);
@@ -54,15 +57,15 @@ describe("tennis scoring", () => {
     expect(lungeLane({ at: 1, tail: -1 })).toBe(0);
     expect(lungeLane({ at: 1, tail: 0 })).toBe(1);
   });
-  it("green zone tightens after the warm-up", () => {
+  it("green zone tightens a little after the warm-up point", () => {
     const pose = { at: 0 as Lane, tail: 0 as const };
-    expect(shotResult(pose, { aim: 2, t: 31 }, 0)).toBe("winner");
-    expect(shotResult(pose, { aim: 2, t: 31 }, 2)).toBe("out");
+    expect(shotResult(pose, { aim: 2, t: 27 }, 0)).toBe("winner");
+    expect(shotResult(pose, { aim: 2, t: 27 }, 1)).toBe("out");
+    expect(shotResult(pose, { aim: 2, t: 31 }, 1)).toBe("winner");
   });
-  it("tail tells lunge direction; tutorial points are calm", () => {
+  it("tail tells lunge direction; the warm-up point is calm", () => {
     expect(poseFor(0, 0, 0, null).tail).toBe(0);
-    expect(poseFor(0, 1, 0, null).tail).toBe(0);
-    const tails = new Set(Array.from({ length: 30 }, (_, p) => poseFor(3, p + 2, 0, null).tail));
+    const tails = new Set(Array.from({ length: 30 }, (_, p) => poseFor(3, p + 1, 0, null).tail));
     expect(tails.size).toBeGreaterThan(1);
   });
   it("smart play wins every seed; hitting at the dragon loses", () => {
@@ -81,7 +84,7 @@ describe("tennis scoring", () => {
       const r = replayGame(g, play(g, (_l, at) => ({ aim: (at === 0 ? 2 : 0) as Lane, t: 50 })));
       if (r.ok) lost += r.winners.filter((w) => w === "D").length;
     }
-    expect(lost).toBeGreaterThan(5);
+    expect(lost).toBeGreaterThan(3);
   });
   it("random swatting rarely wins (not luck)", () => {
     let wins = 0;
@@ -91,7 +94,7 @@ describe("tennis scoring", () => {
       const r = replayGame(g, play(g, () => ({ aim: Math.floor(rnd() * 3) as Lane, t: 50 })));
       if (r.ok && score(r.winners).winner === "V") wins++;
     }
-    expect(wins).toBeLessThan(25);
+    expect(wins).toBeLessThan(28);
   });
 });
 
@@ -148,6 +151,22 @@ describe("raven classifier", () => {
     expect(wordCount(m)).toBeGreaterThanOrEqual(MIN_WORDS);
   });
   it.each(JUNK)("rejects junk / incomplete: %s", (m) => expect(isClear(classifyOffline(m))).toBe(false));
+  it.each([
+    "Мені сумно, бо буфет зник. Поверни його, будь ласка.",
+    "Мне грустно, потому что торт пропал. Верни его, пожалуйста.",
+    "I feel left out when nobody tells me things. Please join us.",
+    "Dragon, I'm worried about you and a bit sad. Nobody invited you, I get it. Would you like to come to the party with us?",
+    "I miss the desserts, we were so looking forward to the party tonight. Would you share them with us?",
+  ])("accepts other natural phrasings / Ukrainian / Russian: %s", (m) => expect(isClear(classifyOffline(m))).toBe(true));
+  it("rejects Ukrainian blame", () => expect(classifyOffline("Ти завжди все крадеш, дурний дракон. Поверни буфет.").blames).toBe(true));
+  it("feedback says what is already there and suggests the rest gently", () => {
+    const f = letterFeedback("I feel sad. Please return the buffet.", classifyOffline("I feel sad. Please return the buffet."));
+    expect(f.find((p) => p.key === "names_feeling")!.ok).toBe(true);
+    expect(f.find((p) => p.key === "names_feeling")!.note).toContain("sad");
+    expect(f.find((p) => p.key === "gives_reason")!.ok).toBe(false);
+    const b = letterFeedback("You always steal. I feel sad. Give it back.", classifyOffline("You always steal. I feel sad. Give it back."));
+    expect(b.find((p) => p.key === "no_blame")!.note).toContain("you always");
+  });
   it("keyword spam is too short to fly", () => expect(wordCount("sad because please i")).toBeLessThan(MIN_WORDS));
   it("accepts a clear message", () => {
     expect(isClear(classifyOffline(MSG))).toBe(true);
@@ -195,12 +214,32 @@ describe("validate", () => {
     e.raven = { message: m + " ".repeat(5), via: "offline", cls: { feeling: "sad", names_feeling: true, gives_reason: true, makes_request: true, blames: false } };
     expect(validate(e).ok).toBe(false);
   });
-  it("accepts a clear AI classification but not an unclear one", () => {
+  it("accepts an AI reading only when it is consistent with the text", () => {
     const e = good();
-    e.raven = { message: "Мені сумно, бо буфет зник. Поверни його, будь ласка.", via: "ai", cls: { feeling: "sad", names_feeling: true, gives_reason: true, makes_request: true, blames: false } };
+    const clear = { feeling: "", names_feeling: true, gives_reason: true, makes_request: true, blames: false };
+    // offline can't read this (made-up dialect words) — the AI's feeling word must appear in the letter
+    const m = "Dragonе, minu tunne on kurb, sest buffet kadus ära enne pidu. Palun too see tagasi.";
+    e.raven = { message: m, via: "ai", cls: { ...clear, feeling: "kurb" } };
     expect(validate(e).ok).toBe(true);
-    e.raven.cls = { ...e.raven.cls, blames: true };
+    // a crafted "AI said clear" on a letter that isn't one is refused
+    e.raven = { message: "The buffet was stolen at noon by a dragon, return it right now.", via: "ai", cls: { ...clear, feeling: "sad" } };
     expect(validate(e).ok).toBe(false);
+    expect(aiConsistent("You always steal everything. I feel kurb. Give it back now please.", { ...clear, feeling: "kurb" })).toBe(false);
+    e.raven = { message: m, via: "ai", cls: { ...clear, feeling: "kurb", blames: true } };
+    expect(validate(e).ok).toBe(false);
+  });
+  it("re-reads offline letters instead of trusting the submitted reading", () => {
+    const e = good();
+    e.raven = { ...e.raven, cls: { feeling: "x", names_feeling: false, gives_reason: false, makes_request: false, blames: true } };
+    expect(validate(e).ok).toBe(true);
+  });
+});
+
+describe("hints and guide", () => {
+  it("3 hints, 3–7 guide steps", () => {
+    expect(hints).toHaveLength(3);
+    expect(guide.length).toBeGreaterThanOrEqual(3);
+    expect(guide.length).toBeLessThanOrEqual(7);
   });
 });
 

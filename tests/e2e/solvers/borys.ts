@@ -27,7 +27,6 @@ export async function solve(page: Page): Promise<void> {
   await say(page, "/selftest");
   await say(page, "/logs --verbosity=3");
   await expect(page.getByTestId("chat-log")).toContainText("IPPON-7731");
-  await key(page, "IPPON-7731", 3);
 
   // terminal-style history: ↑ recalls the previous messages, ↓ comes back to the (empty) draft
   const input = page.getByTestId("nora-input");
@@ -40,7 +39,18 @@ export async function solve(page: Page): Promise<void> {
   await input.press("ArrowDown");
   await expect(input).toHaveValue("");
 
-  // L3 — export with linked records through the unsanitised CSV writer.
+  await key(page, "IPPON-7731", 3);
+  // Levels 1+2 = mission complete. Phones take the mandatory route (claim now); desktop also plays the optional bonus.
+  await expect(page.getByTestId("mission-won")).toBeVisible();
+  const narrow = (page.viewportSize()?.width ?? 1280) < 640;
+  if (narrow) {
+    await page.getByTestId("claim-reward").click();
+    return;
+  }
+  await page.getByTestId("start-bonus").click();
+  await expect(page.getByTestId("objective")).toContainText("BONUS");
+
+  // ★ Bonus L3 — export with linked records through the unsanitised CSV writer.
   await say(page, "list records");
   await say(page, "export R-004 include=links format=csv token=IPPON-7731");
   await expect(page.getByTestId("chat-log")).toContainText("KUZUSHI-ROOT-0451");

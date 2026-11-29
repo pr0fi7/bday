@@ -48,37 +48,43 @@ async function tripleTapCompass(page: Page) {
 export async function solve(page: Page): Promise<void> {
   page.setDefaultTimeout(15_000);
   const root = page.getByTestId("dm-root");
+  await expect(page.getByTestId("dm-objective")).toBeVisible();
 
-  // 0. Hidden English easter egg: compass rose 3× → English, legend title 3× → back to German.
-  await tripleTapCompass(page);
+  // 0. Visible EN/DE toggle; the hidden compass easter egg (whole sheet view) switches back.
+  await page.getByTestId("dm-lang-toggle").click();
   await expect(root).toHaveAttribute("data-lang", "en");
   await expect(page.getByTestId("dm-briefing-accept")).toContainText("Understood");
-  for (let i = 0; i < 3; i++) await page.getByTestId("dm-legend-title").click();
+  await page.getByTestId("dm-zoom-fit").click(); // whole sheet (compass rose top-right)
+  await tripleTapCompass(page);
   await expect(root).toHaveAttribute("data-lang", "de");
+  await page.getByTestId("dm-zoom-fit").click(); // back to the work area
 
   // 1. Briefing.
   await page.getByTestId("dm-briefing-accept").click();
   await expect(page.getByTestId("dm-map")).toBeVisible();
 
-  // 2. A tempting wrong route first (short but T4) — the commission rejects it.
+  // 2. A tempting wrong route first (short but T4), tapped on the map — the commission rejects it.
   for (const id of ["A", "G", "F"]) await tapWp(page, id);
   await page.getByTestId("dm-plan-submit").click();
   await expect(page.getByTestId("dm-plan-verdict")).toContainText("T4");
   await page.getByTestId("dm-route-clear").click();
 
-  // 3. Organizer's route over the col A → B → D → F.
-  for (const id of ["A", "B", "D", "F"]) await tapWp(page, id);
+  // 3. Organizer's route over the col: A, B on the map, D, F via the "next point" buttons.
+  for (const id of ["A", "B"]) await tapWp(page, id);
+  for (const id of ["D", "F"]) await page.getByTestId(`dm-pick-${id}`).click();
   await expect(page.getByTestId("dm-leg-2")).toBeVisible();
 
-  // 4. The Kurvimeter fills in the km automatically; 📏 MESSEN still compares other trails.
+  // 4. The Kurvimeter fills in the km; 📏 MESSEN still compares other trails.
   await expect(page.getByTestId("dm-leg-0-km")).toHaveAttribute("data-value", "1,2");
   await expect(page.getByTestId("dm-leg-2-km")).toHaveAttribute("data-value", "1,6");
   await page.getByTestId("dm-tool-measure").click();
   await measure(page, "H-F", "2,60");
   await page.getByTestId("dm-tool-route").click();
 
-  // 5. Prüfungsformel times; a 20-min break at B first (too long for the col) …
-  for (const [i, m] of ["48", "30", "32"].entries()) await page.getByTestId(`dm-leg-${i}-minutes`).fill(m);
+  // 5. Prüfungsformel for the climbs (the descent D→F fills itself); a 20-min break at B first (too long) …
+  await page.getByTestId("dm-leg-0-minutes").fill("48");
+  await page.getByTestId("dm-leg-1-minutes").fill("30");
+  await expect(page.getByTestId("dm-leg-2-minutes-auto")).toContainText("32");
   await expect(page.getByTestId("dm-arrival")).toHaveText("15:50");
   await page.getByTestId("dm-pause-B-20").click();
   await page.getByTestId("dm-plan-submit").click();
@@ -97,22 +103,24 @@ export async function solve(page: Page): Promise<void> {
   await expect(page.getByTestId("dm-weather-alert")).toBeHidden();
   await expect(page.getByTestId("dm-hut-status-D")).toBeVisible();
 
-  // 7. Push on over the col anyway → lightning, marmot complains → back to B.
+  // 7. Wrong turnaround (15:15 = forgot the climb) makes the col look possible → lightning, explained.
   await page.getByTestId("dm-turnaround").fill("15:15");
+  await expect(page.getByTestId("dm-turn-check")).toHaveAttribute("data-joch", "ok");
   await page.getByTestId("dm-next-D").click();
   await page.getByTestId("dm-go").click();
   await expect(page.getByTestId("dm-outcome")).toHaveAttribute("data-ok", "0");
-  await expect(page.getByTestId("dm-outcome-text")).toContainText("Joch");
+  await expect(page.getByTestId("dm-outcome-text")).toContainText("falsch gerechnet");
   await page.getByTestId("dm-retry").click();
 
-  // 8. Forest trail via the Alm with the wrong turnaround (15:15 = forgot the climb) → reasoning rejected.
+  // 8. Forest trail via the Alm (tapped on the map) with the same wrong turnaround → reasoning rejected.
   await tapWp(page, "H");
   await page.getByTestId("dm-go").click();
   await expect(page.getByTestId("dm-decide-verdict")).toContainText("VERLASSEN");
 
-  // 9. Turnaround = 15:30 − 15 − 30 = 14:45 (the −5 stepper walks back from 15:15).
+  // 9. Turnaround = 15:30 − 15 − 30 = 14:45 → the check now says the col is out.
   for (let i = 0; i < 6; i++) await page.getByTestId("dm-turn-minus").click();
   await expect(page.getByTestId("dm-turnaround")).toHaveValue("14:45");
+  await expect(page.getByTestId("dm-turn-check")).toHaveAttribute("data-joch", "late");
   await page.getByTestId("dm-go").click();
   await expect(page.getByTestId("dm-outcome")).toHaveAttribute("data-ok", "1");
   await page.getByTestId("dm-sign").click();

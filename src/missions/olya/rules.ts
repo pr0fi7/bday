@@ -83,6 +83,17 @@ export function judgeObjection(claimId: string, targetId: string, slots: AllSlot
   return { sustained: true, line: (claim as ClaimToken).sustained ?? "" };
 }
 
+/**
+ * What goes on the record for a sustained objection. A result chip is only a view of raw numbers, so the
+ * objection is filed against the raw number behind it — clearing the calculator later can't void it.
+ */
+export function recordTarget(claimId: string, targetId: string): string {
+  if (!targetId.startsWith("res:")) return targetId;
+  const claim = TOKEN[claimId];
+  const raw = claim?.type === "claim" ? claim.bustedBy.find((x) => !x.startsWith("res:")) : undefined;
+  return raw ?? targetId;
+}
+
 export interface TermSheet {
   company: CompanyId | "";
   cheque: number;
@@ -111,7 +122,8 @@ export function founderReply(company: CompanyId | "", pre: number): { who: strin
   const c = company ? COMPANY[company] : null;
   const who = c ? `${c.emoji} ${c.name}` : "All founders";
   const k = fmt(pre);
-  if (pre < MANDATE.agreedPreMoney) return { who, text: `${k}?! We walk. 🚪 The stare has limits.`, signs: false };
+  if (pre < MANDATE.agreedPreMoney)
+    return { who, text: `${k}?! We walk. 🚪 ${fmt(MANDATE.agreedPreMoney)} is our absolute floor — the stare has limits.`, signs: false };
   if (pre === MANDATE.agreedPreMoney) return { who, text: `…FINE. ${k}. You win. 😩 Please stop staring.`, signs: true };
   if (c && pre >= c.ask) return { who, text: `${k}? Deal! Where do I sign?! 🍾`, signs: true };
   return { who, text: `${k}? Sure, we'd sign that today. 😊`, signs: true };

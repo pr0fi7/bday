@@ -2,7 +2,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { FRIEND_IDS } from "@/lib/game-engine/types";
+import { FRIEND_IDS, type FriendId } from "@/lib/game-engine/types";
+import { getMe, getRole, setMe } from "@/lib/session/client";
+import { onHostCommand } from "@/lib/session/sync";
+import { PersonalLetter, isPlaceholder } from "./PersonalLetter";
 import { caesarShift, gridInReadingOrder, normalizeMessage, vaultCode } from "@/lib/game-engine/cipher";
 import { useGame } from "@/lib/persistence/store";
 import { FRIENDS } from "@/content/friends";
@@ -12,7 +15,7 @@ import { media } from "@/content/media";
 import { Avatar, MediaSlot } from "@/components/media/MediaSlot";
 import { Confetti } from "@/components/ui/Confetti";
 import { Typewriter } from "@/components/ui/Typewriter";
-import { SongPlayer } from "@/components/media/SongPlayer";
+import { SongPlayer, songControl } from "@/components/media/SongPlayer";
 import { useHydrated } from "@/lib/useHydrated";
 import { sfx } from "@/lib/sfx";
 import { Pixel, exhibitSize } from "@/components/pixel/Pixel";
@@ -28,7 +31,23 @@ export default function Finale() {
   const decodedSolved = useGame((s) => s.decodedSolved);
   const vaultOpen = useGame((s) => s.vaultOpen);
   const organizer = useGame((s) => s.organizer);
+  const sessionCode = useGame((s) => s.sessionCode);
   const [stage, setStage] = useState<Stage>("decrypt");
+  const [role, setRoleState] = useState<string | null>(null);
+  useEffect(() => setRoleState(getRole()), []);
+
+  // organizer media commands reach the TV here too (song only ever plays on the host)
+  useEffect(
+    () =>
+      onHostCommand((c) => {
+        if (c.type === "song") {
+          if (c.arg === "play") songControl.play();
+          else if (c.arg === "pause") songControl.pause();
+          else songControl.toggle();
+        } else if (c.type === "skipMedia") songControl.skipToLyrics();
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!hydrated) return;
@@ -37,8 +56,10 @@ export default function Finale() {
   }, [hydrated, decodedSolved, vaultOpen]);
 
   if (!hydrated) return <main className="min-h-screen bg-black" />;
+  // a phone in a shared party never runs the group finale (or its audio): it shows its own letter
+  if (role === "player" && sessionCode && sessionCode !== "LOCAL" && !organizer) return <PlayerFinale />;
   const n = FRIEND_IDS.filter((id) => completed[id]).length;
-  if (n < 9 && !organizer)
+  if (n < 9 && !organizer && !vaultOpen)
     return (
       <main className="min-h-screen bg-archive text-fg flex items-center justify-center p-6">
         <div className="classified-card p-8 max-w-lg text-center">
@@ -205,7 +226,7 @@ function VaultStage({ onDone }: { onDone: () => void }) {
   };
   const quips = [
     "WRONG. The vault has notified your mother.",
-    "WRONG AGAIN. The vault suggests reading Olya's investment memo. Appendix Z. Nobody reads Appendix Z.",
+    `WRONG AGAIN. The vault suggests reading ${FRIENDS.olya.name}'s investment memo. Appendix Z. Nobody reads Appendix Z.`,
     "STILL WRONG. Corners. Reading order. Last digit. The vault is losing patience and gaining weight.",
   ];
   return (
@@ -319,7 +340,7 @@ function ThanksStage() {
             kind="video"
             className="w-full aspect-video bg-black"
             fallbackTitle="Group memory reel"
-            fallbackText="Place group.mp4 in /public/media/finale/ to show it here."
+            fallbackText="Nine people, one archive. Every memory in it was made together."
             fallbackEmoji="💛"
             fallbackSprite="heart"
             accent="#d4a93a"
@@ -332,7 +353,7 @@ function ThanksStage() {
         <h2 className="font-display text-3xl mt-1">One letter for each co-author</h2>
         <p className="text-muted text-sm mt-1">click a name</p>
       </div>
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-5">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-5 items-start">
         {ids.map((id, i) => {
           const f = FRIENDS[id];
           const open = focus === i;
@@ -354,8 +375,8 @@ function ThanksStage() {
               </div>
               <AnimatePresence>
                 {open && (
-                  <motion.p initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-3 font-display text-[17px] leading-relaxed">
-                    {f.appreciation.startsWith("[ORGANIZER") ? "(This message will be delivered in person.)" : f.appreciation}
+                  <motion.p initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-3 font-display text-[17px] leading-relaxed whitespace-pre-line">
+                    {isPlaceholder(f.appreciation) ? "(This message will be delivered in person.)" : f.appreciation}
                   </motion.p>
                 )}
               </AnimatePresence>
@@ -370,5 +391,46 @@ function ThanksStage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/* ---------- PHONE: only the player's own letter ---------- */
+function PlayerFinale() {
+  const vaultOpen = useGame((s) => s.vaultOpen);
+  const [me, setMeState] = useState<FriendId | null>(null);
+  useEffect(() => setMeState(getMe()), []);
+  return (
+    <main className="min-h-screen bg-archive text-fg p-4 sm:p-8" data-testid="finale-phone">
+      <div className="max-w-xl mx-auto">
+        <div className="label text-stamp text-center">Identity archive</div>
+        {!vaultOpen ? (
+          <div className="classified-card p-6 mt-4 text-center">
+            <Pixel sprite="vault" scale={4} className="mx-auto" />
+            <h1 className="display-title text-3xl mt-4">Look at the big screen.</h1>
+            <p className="text-muted mt-3">The group finale happens on the TV. Your personal file opens here once the vault is open.</p>
+            <Link href="/play" className="inline-block mt-4 font-mono text-sm underline text-muted">← back to the missions</Link>
+          </div>
+        ) : me ? (
+          <div className="mt-4">
+            <PersonalLetter id={me} />
+            <button className="mt-3 font-mono text-xs underline text-muted" onClick={() => { setMe(null); setMeState(null); }}>
+              not {FRIENDS[me].name}? choose again
+            </button>
+          </div>
+        ) : (
+          <div className="classified-card p-5 mt-4">
+            <h1 className="display-title text-3xl text-center">Who are you?</h1>
+            <p className="text-muted text-sm text-center mt-2">Pick your name to open your personal file.</p>
+            <div className="grid grid-cols-2 gap-2 mt-4">
+              {FRIEND_IDS.map((id) => (
+                <button key={id} className="btn btn-ghost !py-3 !normal-case !tracking-normal" onClick={() => { setMe(id); setMeState(id); }} data-testid={`finale-me-${id}`}>
+                  {FRIENDS[id].name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
   );
 }

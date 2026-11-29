@@ -2,7 +2,9 @@
  * The Final Rally: a decision-driven tiebreak engine (pure, deterministic, no React).
  *
  * 5th set, 14:14, first to 15 with a 2-point lead. The AI serves first (we receive in the
- * rotation the player fixed on the board). Each rally is a chain of fast decisions:
+ * rotation the player fixed on the board). The formation MATTERS: the AI serves at our weakest reception
+ * square, and that square's quality sets the size of the pass meter's green (A) window. Each rally is a
+ * chain of fast decisions:
  *   receive → pass (light timing)       → attack: set target + shot vs the visible block/defence
  *   serve   → target from scouting map  → defend: block call vs the scouted AI hitter
  * Side-out ⇒ we rotate (setter zone 1→6→5…) and serve. Seeded randomness (AI digs, aces,
@@ -123,8 +125,8 @@ export function attackOptions(setterZone: Zone, pass: PassQ): AttackOption[] {
   const out: AttackOption[] = [{ id: "oh", role: oh, spot: "L", tempo: wing, backRow: false, label: `${oh} outside` }];
   if (pass === "A") out.push({ id: "quick", role: mb, spot: "M", tempo: "quick", backRow: false, label: `${mb} quick (1st tempo)` });
   if (front("OPP")) out.push({ id: "opp", role: "OPP", spot: "R", tempo: wing, backRow: false, label: "OPP right side" });
-  else if (pass !== "C") out.push({ id: "opp", role: "OPP", spot: "R", tempo: "high", backRow: true, label: "OPP back-row D (zone 1)" });
-  if (pass !== "C") out.push({ id: "pipe", role: backOh, spot: "M", tempo: "pipe", backRow: true, label: `${backOh} pipe (back row)` });
+  else if (pass !== "C") out.push({ id: "opp", role: "OPP", spot: "R", tempo: "high", backRow: true, label: "OPP back-row D (zone 1, behind 3 m)" });
+  if (pass !== "C") out.push({ id: "pipe", role: backOh, spot: "M", tempo: "pipe", backRow: true, label: `${backOh} pipe (back row, takes off behind 3 m)` });
   if (front("S") && pass === "A") out.push({ id: "dump", role: "S", spot: "R", tempo: "dump", backRow: false, label: "Setter dump" });
   return out;
 }
@@ -271,11 +273,30 @@ export interface MatchState {
   error?: string;
 }
 
-/** Pass window: |v| ≤ 0.25 → A (green), ≤ 0.55 → B (yellow), else C. Wide on purpose: this is a read game, not a reflex test. */
-export const PASS_A = 0.25;
-export const PASS_B = 0.55;
-export const passQuality = (v: number): PassQ => (Math.abs(v) <= PASS_A ? "A" : Math.abs(v) <= PASS_B ? "B" : "C");
-const MAX_DIGS = 2;
+/**
+ * Pass window, set by the formation: the AI serves at our weakest reception square (quality `recv`, 0..1).
+ * A great two-passer reception (≥ 0.8) gives a wide green window; a shaky one a narrow window. |v| ≤ a → A
+ * (green), ≤ b → B (yellow), else C. Even a C pass always leaves a killing option (unit-tested).
+ */
+export interface PassWindow {
+  a: number;
+  b: number;
+  tier: "great" | "ok" | "shaky";
+}
+export function passWindow(recv: number): PassWindow {
+  if (recv >= 0.8) return { a: 0.4, b: 0.75, tier: "great" };
+  if (recv >= 0.6) return { a: 0.25, b: 0.55, tier: "ok" };
+  return { a: 0.15, b: 0.45, tier: "shaky" };
+}
+/** Default receive quality (the reference formation's weakest square) for callers without a formation. */
+export const DEFAULT_RECV = 0.85;
+export const passQuality = (v: number, recv = DEFAULT_RECV): PassQ => {
+  const w = passWindow(recv);
+  return Math.abs(v) <= w.a ? "A" : Math.abs(v) <= w.b ? "B" : "C";
+};
+/** AI digs of a correct kill: rare (seeded) and at most one per rally, so rallies stay short. */
+const MAX_DIGS = 1;
+const DIG_CHANCE = 0.12;
 const MAX_DECISIONS = 400;
 
 const PASS_TEXT: Record<PassQ, string> = {
@@ -284,7 +305,7 @@ const PASS_TEXT: Record<PassQ, string> = {
   C: "Bad pass! Only a high ball outside. Their block will be ready.",
 };
 
-export function replay(seed: number, decisions: unknown): MatchState {
+export function replay(seed: number, decisions: unknown, recv = DEFAULT_RECV): MatchState {
   const r = rng(seed);
   const s: MatchState = { ...START, serving: "them", setterZone: PUZZLE_SETTER_ZONE, phase: { kind: "receive" }, digs: 0, rally: 0, events: [] };
   if (!Number.isInteger(seed) || seed < 0 || seed > 1e9) return { ...s, error: "Bad seed" };
@@ -336,7 +357,7 @@ export function replay(seed: number, decisions: unknown): MatchState {
 
     if (ph.kind === "receive") {
       if (d.t !== "pass" || typeof d.v !== "number" || !Number.isFinite(d.v) || Math.abs(d.v) > 1) return fail("expected a pass");
-      const q = passQuality(d.v);
+      const q = passQuality(d.v, recv);
       ev({ text: PASS_TEXT[q], tone: q === "C" ? "bad" : "info" }, i);
       s.phase = { kind: "attack", sit: makeSituation(r, s.setterZone, q, false) };
     } else if (ph.kind === "attack") {
@@ -346,7 +367,7 @@ export function replay(seed: number, decisions: unknown): MatchState {
       if (!SHOTS.includes(d.shot)) return fail("unknown shot");
       if (opt.id === "dump" && d.shot !== "tip") return fail("a setter dump is a tip");
       let { result, why } = resolveAttack(ph.sit, opt, d.shot);
-      if (result === "kill" && s.digs < MAX_DIGS && r() < 0.2) {
+      if (result === "kill" && s.digs < MAX_DIGS && r() < DIG_CHANCE) {
         result = "dug";
         why = `Right call, great swing… and the AI libero pulls off a ridiculous dig. Rally continues!`;
       } else if (result === "dug" && s.digs >= MAX_DIGS) {

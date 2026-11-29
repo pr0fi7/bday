@@ -16,37 +16,22 @@ const TUTORIAL: TutorialStep[] = [
   {
     icon: "🎯",
     title: "Your objective",
-    body: "Pass ONE motion that saves Kino Zirka: ♿ step-free on every floor, budget ≤ €100k, and at least 3 of the 4 groups voting YES.",
+    body: "Pass ONE motion that saves Kino Zirka: ♿ ramp + lift, budget ≤ €100k, and at least 3 of the 4 groups voting YES (meters past the white tick).",
   },
   {
-    icon: "🧰",
-    title: "Your tools",
+    icon: "🗣",
+    title: "1 · Talk",
     body: (
       <>
-        Top bar: 💰 budget, ♿ legal check, and one approval meter per group — past the white tick they say <b>YES</b>. Tabs: 🗣 <b>Talk</b> to the
-        groups, 🎲 <b>Deal</b> to build the package, 🗳 <b>Vote</b>.
+        Each group shouts a <i>position</i>. Type a <b>why</b> question (“Why no late films?”) to hear their real need — that wins a free{" "}
+        <b>deal token</b>.
       </>
     ),
   },
   {
-    icon: "▶",
-    title: "How to play",
-    body: (
-      <>
-        🗣 Their loud demand is just a <i>position</i>. Ask <b>why</b> (type anything) until they reveal their real need → you win a free{" "}
-        <b>deal token</b>. Then in 🎲 Deal, tap options on the cards (cost €) and drag deal tokens (free) into the agreement.
-      </>
-    ),
-  },
-  {
-    icon: "🏆",
-    title: "How you win",
-    body: "When ♿ is ✓, the budget fits and the scoreboard shows 3/4 YES or better, hit 🔨 Put it to the vote, answer one heckler, and collect the AYEs.",
-  },
-  {
-    icon: "💡",
-    title: "Tip",
-    body: "Buying every group its loud demand blows the budget. Free deal tokens win votes cheaply — and leave some slack, councils love surprises.",
+    icon: "🎲",
+    title: "2 · Deal → 3 · Vote",
+    body: "Tap options on the cards (cost €), drop free deal tokens into the agreement, then 🔨 put it to the vote. Leave budget slack — councils love surprises.",
   },
 ];
 
@@ -105,6 +90,18 @@ export default function Mission() {
   const [toast, setToast] = useState<string | null>(null);
 
   const revealed = reveals.map((r) => r.group);
+
+  // the shell header is sticky too: park the scoreboard right below it so it never hides underneath
+  const [shellH, setShellH] = useState(0);
+  useEffect(() => {
+    const h = document.querySelector("header");
+    if (!h) return;
+    const upd = () => setShellH(h.getBoundingClientRect().height);
+    upd();
+    const ro = new ResizeObserver(upd);
+    ro.observe(h);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     if (api.isTest) return;
@@ -258,7 +255,11 @@ export default function Mission() {
             <div className="font-serif font-black text-[#f3dc8a] leading-tight truncate">The Council of Nine</div>
             <div className="text-[10px] text-white/60 truncate">Save Kino Zirka: ♿ every floor · 💰 ≤ €100k · 👍 3 of 4 groups</div>
           </div>
-          {aiOn && <span className="ml-auto text-[9px] font-mono text-[#7CFC8A]/80 shrink-0">✦ live voices</span>}
+          {aiOn && <span className="ml-auto text-[11px] font-mono text-[#7CFC8A]/80 shrink-0">✦ live voices</span>}
+          {/* "How to play" lives in the title bar — floating at the bottom it covered the Ask button on 360 px phones */}
+          <span className={aiOn ? "shrink-0" : "ml-auto shrink-0"}>
+            <Tutorial steps={TUTORIAL} title="Council of Nine · how to play" buttonClassName="!static !shadow-none !min-h-10 !min-w-10 !px-2 !py-1 !m-0" />
+          </span>
         </div>
 
         <div className="flex bg-[#1b1510] border-b-2 border-[#5b3a22]">
@@ -277,6 +278,7 @@ export default function Mission() {
         </div>
 
         <Scoreboard
+          top={shellH}
           verdicts={verdicts}
           cost={cost}
           newsAck={newsAck}
@@ -319,7 +321,6 @@ export default function Mission() {
           )}
         </div>
 
-        <Tutorial steps={TUTORIAL} title="Council of Nine · how to play" />
 
         <AnimatePresence>
           {newsOpen && (

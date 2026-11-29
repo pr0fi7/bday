@@ -6,7 +6,6 @@ import {
   checkBlackBox,
   checkBlitz,
   checkQuestion,
-  envelopeById,
   questionById,
   validBlitzDraw,
 } from "./puzzles";
@@ -17,22 +16,18 @@ export interface Sector {
   kind: SectorKind;
   label: string;
   icon: string;
+  /** the postcard (MEMORIES index) this sector releases once it is closed */
+  memoryIndex: number;
 }
 
-/** Clockwise from the top of the table. Six sectors, game to six. */
+/** Clockwise from the top of the table. Three sectors, game to three — every one is played. */
 export const SECTORS: Sector[] = [
-  { id: ENVELOPES[0].id, kind: "envelope", label: "Nº1", icon: "✉️" },
-  { id: ENVELOPES[1].id, kind: "envelope", label: "Nº2", icon: "✉️" },
-  { id: BLACK_BOX.id, kind: "box", label: "Чёрный ящик", icon: "⬛" },
-  { id: ENVELOPES[2].id, kind: "envelope", label: "Nº3", icon: "✉️" },
-  { id: ENVELOPES[3].id, kind: "envelope", label: "Nº4", icon: "✉️" },
-  { id: BLITZ_ID, kind: "blitz", label: "Блиц", icon: "⚡" },
+  { id: ENVELOPES[0].id, kind: "envelope", label: "Конверт", icon: "✉️", memoryIndex: ENVELOPES[0].memoryIndex },
+  { id: BLACK_BOX.id, kind: "box", label: "Чёрный ящик", icon: "⬛", memoryIndex: 2 },
+  { id: BLITZ_ID, kind: "blitz", label: "Блиц", icon: "⚡", memoryIndex: 1 },
 ];
-export const WIN_SCORE = 6;
+export const WIN_SCORE = SECTORS.length;
 export const SECTOR_DEG = 360 / SECTORS.length;
-export const BOX_INDEX = SECTORS.findIndex((s) => s.kind === "box");
-/** The Чёрный ящик is guaranteed to come up by this spin at the latest. */
-export const BOX_BY_SPIN = 3;
 
 /** What the round table remembers about a sector. A record exists from the moment the top lands on it. */
 export interface SectorRecord {
@@ -49,11 +44,9 @@ export type Records = Record<string, SectorRecord | undefined>;
 
 export const sectorById = (id: string) => SECTORS.find((s) => s.id === id);
 
-/** The envelope's drawn question, if it is a real question of the envelope's theme. */
+/** The envelope's drawn question, if it is a real pool question. */
 export function envelopeQuestion(id: string, rec: SectorRecord | undefined) {
-  const env = envelopeById(id);
-  const q = questionById(rec?.q);
-  return env && q && q.theme === env.theme ? q : undefined;
+  return sectorById(id)?.kind === "envelope" ? questionById(rec?.q) : undefined;
 }
 
 /** Solved: envelope/box answered right (its contents are won); blitz won. */
@@ -103,18 +96,9 @@ export function availableSectors(records: Records, foundEnvelopes: string[]): st
 /** How many sectors the top has already landed on this game. */
 export const spinsPlayed = (records: Records) => SECTORS.filter((s) => !!records[s.id]).length;
 
-/**
- * The Чёрный ящик always comes up, and never as an afterthought: if the top hasn't landed on it
- * during the first BOX_BY_SPIN − 1 spins, the next spin is steered onto it.
- */
-export function forcedSector(records: Records, available: string[]): number | null {
-  if (records[BLACK_BOX.id] || !available.includes(BLACK_BOX.id)) return null;
-  return spinsPlayed(records) >= BOX_BY_SPIN - 1 ? BOX_INDEX : null;
-}
-
 export const normAngle = (a: number) => ((a % 360) + 360) % 360;
 
-/** Index of the sector the arrow points at (0° = up, clockwise; each sector centred on i·60°). */
+/** Index of the sector the arrow points at (0° = up, clockwise; each sector centred on i·SECTOR_DEG). */
 export function sectorAt(angle: number): number {
   return Math.floor((normAngle(angle) + SECTOR_DEG / 2) / SECTOR_DEG) % SECTORS.length;
 }
@@ -139,7 +123,7 @@ export function angleToSector(angle: number, index: number): number {
  * Friction model of the spinning top: angular speed decays exponentially, ω(t) = ω0·e^(−t/τ).
  * θ(t) = θ0 + ω0·τ·(1 − e^(−t/τ)). The top "stops" once ω < STOP_SPEED.
  */
-export const SPIN_TAU = 0.6; // seconds — a button spin settles in ~2.5 s (no dead waiting)
+export const SPIN_TAU = 0.35; // seconds — a button spin settles in ~1.5 s (no dead waiting)
 export const STOP_SPEED = 18; // deg/s
 export function spinAngle(theta0: number, omega0: number, t: number, tau = SPIN_TAU): number {
   return theta0 + omega0 * tau * (1 - Math.exp(-t / tau));
@@ -150,21 +134,4 @@ export function spinDuration(omega0: number, tau = SPIN_TAU): number {
 }
 export function spinRest(theta0: number, omega0: number, tau = SPIN_TAU): number {
   return spinAngle(theta0, omega0, spinDuration(omega0, tau), tau);
-}
-
-/**
- * Nudge a launch speed so the top comes to rest inside sector `index` (at `offset`° from its centre).
- * The rest angle is linear in ω (θ_rest = θ0 + τ·(ω − sign(ω)·STOP_SPEED)), so the correction is exact and
- * small (< 180° of travel), keeping the flick's direction and feel. Result stays within [minW, maxW].
- */
-export function steerOmega(theta0: number, omega: number, index: number, offset = 0, minW = 600, maxW = 2400, tau = SPIN_TAU): number {
-  const dir = omega < 0 ? -1 : 1;
-  const rest = spinRest(theta0, omega, tau);
-  let d = normAngle(index * SECTOR_DEG + offset - rest); // 0..360
-  if (d > 180) d -= 360; // shortest correction
-  let w = omega + d / tau;
-  // keep the speed believable: wrap a whole turn if the correction pushed it out of range
-  if (Math.abs(w) < minW || Math.sign(w) !== dir) w += (dir * 360) / tau;
-  if (Math.abs(w) > maxW) w -= (dir * 360) / tau;
-  return w;
 }
